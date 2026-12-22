@@ -69,23 +69,25 @@ class UserManagerDB:
                     db.delete(profile)
                 db.commit()
 
-    def save_profile(self, chat_id: int, name: Optional[str], username: Optional[str]):
+    def save_profile(self, chat_id: int, name: str, username: Optional[str]):
+        """name 为空时，username 存放原因：!gone 账号已注销，!missing Telegram 找不到。"""
         with SessionLocal() as db:
             p = db.get(UserProfile, chat_id)
             if not p:
                 p = UserProfile(chat_id=chat_id, name="", username="")
                 db.add(p)
-            if name is not None:        # None = 这次没读到，保留旧名字
-                p.name, p.username = name[:255], (username or "")[:64]
+            p.name, p.username = name[:255], (username or "")[:64]
             p.updated_at = datetime.now(timezone.utc)
             db.commit()
 
-    def need_profile(self, days: int = 30) -> List[int]:
-        """还没有名字，或名字超过 days 天没更新的订阅者。"""
+    def need_profile(self, days: int = 30, retry: bool = False) -> List[int]:
+        """要读取名字的订阅者，最新的排前面（和后台显示顺序一致）。retry=True 时连读不到的也重试。"""
         limit = datetime.now(timezone.utc) - timedelta(days=days)
         with SessionLocal() as db:
+            empty = (UserProfile.name == "") if retry else ((UserProfile.name == "") & (UserProfile.username == ""))
             q = (select(User.chat_id).outerjoin(UserProfile, UserProfile.chat_id == User.chat_id)
-                 .where((UserProfile.chat_id.is_(None)) | (UserProfile.updated_at < limit)))
+                 .where((UserProfile.chat_id.is_(None)) | empty | (UserProfile.updated_at < limit))
+                 .order_by(desc(User.created_at), desc(User.id)))
             return list(db.scalars(q))
 
     def is_subscribed(self, chat_id: int) -> bool:
@@ -273,24 +275,54 @@ def remember_name(chat):
     except Exception:
         logger.exception("保存用户名字失败")
 
-async def fill_names():
-    """启动后在后台慢慢补齐旧订阅者的名字，约每秒 5 位。"""
-    ids = user_manager.need_profile()
-    if ids:
-        logger.info(f"开始读取 {len(ids)} 位订阅者的名字")
-    for cid in ids:
-        for _ in range(3):
-            try:
-                remember_name(await telegram_app.bot.get_chat(cid))
-            except RetryAfter as e:
-                await asyncio.sleep(float(e.retry_after) + 1)
-                continue
-            except BadRequest:      # 账号已注销等：记下，30 天内不再查
-                user_manager.save_profile(cid, None, None)
-            except TelegramError as e:
-                logger.warning(f"读取 {cid} 的名字失败: {e}")
-            break
-        await asyncio.sleep(0.2)
+names_job = {"running": False, "total": 0, "done": 0, "waiting": 0}
+
+async def read_name(cid: int):
+    """直接取原始资料，不解析用不到的字段，避免个别用户的特殊资料导致出错。"""
+    try:
+        c = await telegram_app.bot.do_api_request("getChat", api_kwargs={"chat_id": cid})
+    except BadRequest as e:
+        if "not found" not in e.message.lower():
+            raise
+        user_manager.save_profile(cid, "", "!missing")
+        return
+    name = c.get("title") or " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)
+    user_manager.save_profile(cid, name, c.get("username") if name else "!gone")
+
+async def fill_names(retry: bool = False):
+    """在后台补齐订阅者的名字。单个用户出错不影响其他人，失败的最后再试两轮。"""
+    if names_job["running"]:
+        return
+    names_job.update(running=True, total=0, done=0, waiting=0)
+    try:
+        ids = user_manager.need_profile(retry=retry)
+        names_job["total"] = len(ids)
+        for round_no in range(3):
+            again = []
+            for cid in ids:
+                try:
+                    await read_name(cid)
+                    names_job["done"] += 1
+                except RetryAfter as e:
+                    again.append(cid)
+                    names_job["waiting"] = int(e.retry_after) + 1
+                    logger.warning(f"读取名字被限流，等待 {names_job['waiting']} 秒")
+                    await asyncio.sleep(names_job["waiting"])
+                    names_job["waiting"] = 0
+                except Exception as e:
+                    again.append(cid)
+                    logger.warning(f"读取 {cid} 的名字失败: {e!r}")
+                await asyncio.sleep(0.15)
+            if not again:
+                break
+            ids = again
+            if round_no < 2:
+                await asyncio.sleep(10)
+        logger.info(f"名字读取结束：{names_job['done']} / {names_job['total']}")
+    except Exception:
+        logger.exception("读取名字出错")
+    finally:
+        names_job.update(running=False, waiting=0)
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await group_admin_only(update, context):
@@ -587,7 +619,8 @@ ADMIN_HTML = r'''
 
     <div class="panel" id="p-users" hidden>
       <div class="row" style="align-items:flex-end;gap:16px 24px">
-        <div style="flex:1 1 260px"><h1 id="userTitle">订阅用户</h1><p class="muted">每次群发都会发给这里的所有人。</p></div>
+        <div style="flex:1 1 260px"><h1 id="userTitle">订阅用户</h1><p class="muted">每次群发都会发给这里的所有人。</p>
+          <div class="row" id="namesRow" hidden><span class="small" id="namesInfo" role="status"></span><button id="namesBtn">重新读取名字</button></div></div>
         <div style="flex:0 1 300px"><label class="lab" for="q">查找用户</label><input type="search" id="q" placeholder="名字、@用户名或 Chat ID"/></div>
         <button id="csv" style="min-height:48px">导出 CSV</button>
       </div>
@@ -835,9 +868,20 @@ ADMIN_HTML = r'''
 
   // ---- 用户 ----
   const local = (u) => u.created_at_local ? u.created_at_local.slice(0, 16).replace('T', ' ') : '';
-  const loadUsers = guard(async () => { users = await api('/api/users'); drawUsers(); });
+  let namesTimer;
+  const loadUsers = guard(async () => {
+    clearTimeout(namesTimer);
+    const [list, job] = await Promise.all([api('/api/users'), api('/api/names')]); users = list; drawUsers();
+    const count = (k) => users.filter((u) => u.name_state === k).length, todo = count('todo'), missing = count('missing'), gone = count('gone');
+    $('namesRow').hidden = !job.running && !(todo + missing + gone); $('namesBtn').hidden = job.running;
+    $('namesInfo').textContent = job.running
+      ? '正在读取名字：' + job.done + ' / ' + job.total + (job.waiting ? '（Telegram 限速，等待 ' + job.waiting + ' 秒后继续）' : '，会自动更新')
+      : [todo && todo + ' 位还没读取', missing && missing + ' 位 Telegram 找不到', gone && gone + ' 位账号已注销'].filter(Boolean).join('，');
+    if (job.running && current() === 'users') namesTimer = setTimeout(loadUsers, 5000);
+  });
+  const refreshNames = guard(async () => { await api('/api/names', { method: 'POST' }); await loadUsers(); });
   let page = 1;
-  const nameOf = (u) => u.name || '（暂无名字）';
+  const nameOf = (u) => u.name || { gone: '账号已注销', missing: 'Telegram 找不到此用户' }[u.name_state] || '等待读取名字';
   function drawUsers() {
     if (!users) return;
     const q = $('q').value.trim().toLowerCase().replace(/^@/, ''), size = +$('pageSize').value;
@@ -876,7 +920,7 @@ ADMIN_HTML = r'''
   $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('time').oninput = drawHint; $('addTime').onclick = () => { const t = picked(); if (t) addSlot(t); };
-  $('q').oninput = $('pageSize').onchange = () => { page = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportCsv; $('addChat').onclick = addChat;
+  $('q').oninput = $('pageSize').onchange = () => { page = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportCsv; $('namesBtn').onclick = refreshNames; $('addChat').onclick = addChat;
   window.addEventListener('hashchange', route); setInterval(drawTime, 30000);
   drawForm(); route();
 </script>
@@ -1217,7 +1261,9 @@ async def api_list_users(request: Request):
 
     out = []
     for chat_id, created_at, name, username in rows:
-        item = {"chat_id": int(chat_id), "name": name or "", "username": username or "",
+        why = username if (username or "").startswith("!") else ""
+        item = {"chat_id": int(chat_id), "name": name or "", "username": "" if why else (username or ""),
+                "name_state": "ok" if name else {"!gone": "gone", "!missing": "missing"}.get(why, "todo"),
                 "created_at": None, "created_at_local": None, "tz": TIMEZONE}
         if created_at is not None:
             if created_at.tzinfo is None:
@@ -1226,6 +1272,19 @@ async def api_list_users(request: Request):
             item["created_at_local"] = created_at.astimezone(TZ).isoformat()
         out.append(item)
     return out
+
+@app.get("/api/names")
+async def api_names_status(request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    return names_job
+
+@app.post("/api/names")
+async def api_names_refresh(request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    if not names_job["running"]:
+        broadcaster.spawn(fill_names(retry=True))
+        await asyncio.sleep(0)      # 让任务先登记进度
+    return names_job
 
 @app.delete("/api/users/{chat_id}")
 async def api_delete_user(chat_id: int, request: Request, x_admin_key: Optional[str] = Header(None)):
