@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""多 bot 群发后台：网页、接口、登录权限、定时任务。"""
+"""TraxSend 多 bot 群发后台：网页、接口、登录权限、定时任务。"""
 import asyncio
 import hashlib
 import json
@@ -90,7 +90,7 @@ async def lifespan(_: FastAPI):
     await asyncio.gather(*(r.stop() for r in runners.values()), return_exceptions=True)
 
 
-app = FastAPI(title="Telegram 群发后台", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="TraxSend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=security.SECRET_KEY, session_cookie="admin_session", same_site="lax")
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 app.mount("/media", StaticFiles(directory=config.MEDIA_DIR), name="media")

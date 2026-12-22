@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Telegram 群发后台</title>
-  <link rel="stylesheet" href="/static/base.css"/>
+  <title>TraxSend</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png"/>
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
+  <link rel="stylesheet" href="/static/base.css?v=2"/>
   <style>
     .shell{ display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
     /* 左侧：品牌列表 */
     #sidebar{ position:sticky; top:0; height:100vh; display:flex; flex-direction:column; background:#fff; border-right:1px solid var(--line); padding:16px 12px; overflow-y:auto; }
-    .sideTop{ display:flex; align-items:center; justify-content:space-between; padding:4px 10px 14px; font-size:18px; font-weight:600; }
+    .sideTop{ display:flex; align-items:center; justify-content:space-between; padding:6px 10px 18px; } .sideTop a,.sideTop img{ display:block; }
     .item{ display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:6px 10px; border:0; border-radius:8px; color:var(--ink); text-decoration:none; font-weight:400; justify-content:flex-start; background:transparent; }
-    .item:hover{ background:var(--ground); } .item[aria-current]{ background:color-mix(in srgb,var(--c,#1C2230) 11%,#fff); font-weight:600; }
+    .item:hover{ background:var(--ground); } .item[aria-current]{ background:color-mix(in srgb,var(--c,#0062FE) 11%,#fff); font-weight:600; }
     .item span.n{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .face{ flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:8px; background:var(--c,#1C2230); color:#fff; font:700 18px/1 var(--num); }
     .sideHead{ padding:18px 10px 6px; color:var(--muted); font-size:14px; } #botList{ display:flex; flex-direction:column; gap:2px; } .sideEnd{ margin-top:auto; padding-top:16px; } .sideEnd form{ margin:0; }
@@ -88,7 +90,7 @@
 <body>
 <div class="shell">
   <aside id="sidebar" aria-label="品牌列表">
-    <div class="sideTop"><span>群发后台</span><button class="plain onlyPhone" id="sideClose">关闭</button></div>
+    <div class="sideTop"><a href="#/" aria-label="TraxSend，回到今日总览"><img src="/static/traxsend-logo.png" alt="TraxSend" width="152" height="38"/></a><button class="plain onlyPhone" id="sideClose">关闭</button></div>
     <a class="item" href="#/" id="goHome"><span class="n">今日总览</span></a>
     <div class="sideHead">品牌</div>
     <div id="botList"></div>
@@ -256,9 +258,9 @@
   const url = (id, p) => '#/' + id + '/' + p;
   async function loadMe() { me = await api('/api/me'); if (bot) bot = me.bots.find((x) => x.id === bot.id) || null; drawHead(); }
   const face = (x) => { const f = el('span', { className: 'face', textContent: [...x.name][0].toUpperCase() }); f.style.setProperty('--c', x.color); f.setAttribute('aria-hidden', 'true'); return f; };
-  const paint = (c) => document.documentElement.style.setProperty('--brand', c || '#1C2230');
+  const paint = (c) => document.documentElement.style.setProperty('--brand', c || '#001A55');
   function drawHead() {
-    paint(bot && bot.color);
+    paint(bot && bot.color); document.documentElement.classList.toggle('sys', !bot);
     const home = $('goHome'); view === 'overview' ? home.setAttribute('aria-current', 'page') : home.removeAttribute('aria-current');
     $('botList').replaceChildren(...me.bots.map((x) => {
       const a = el('a', { className: 'item', href: url(x.id, bot ? view : 'messages') }, face(x), el('span', { className: 'n', textContent: x.name })); a.style.setProperty('--c', x.color);
@@ -271,7 +273,7 @@
     $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; $('topFace').textContent = bot ? [...bot.name][0].toUpperCase() : '';
     $('topName').textContent = bot ? bot.name : view === 'team' ? '同事账号' : '今日总览'; drawNext();
     $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = '「' + bot.name + '」' + stateOf(bot)[0] + (bot.error ? '：' + bot.error : '') + (bot.state === 'off' ? '，不会发送也不会接收消息' : '');
-    document.title = (bot ? bot.name + '，' : '') + 'Telegram 群发后台';
+    document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
   }
   // ================= 时间与节目表 =================
   const nowMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':'); return +p[0] * 60 + +p[1]; };
