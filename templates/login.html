@@ -12,7 +12,7 @@
     svg{ position:fixed; inset:0; width:100%; height:100%; }
     form{ position:relative; width:100%; max-width:400px; background:#fff; border:1px solid var(--line); border-top:6px solid #0062FE; border-radius:14px; padding:32px; box-shadow:0 0 0 20px var(--ground); }
     h1 img{ display:block; } label{ margin-top:18px; } button{ width:100%; min-height:50px; margin-top:24px; }
-    .err{ margin-top:14px; padding:10px 14px; border-radius:8px; background:#FBE0DC; color:#8E1A11; } .err:empty{ display:none; }
+    .err{ margin-top:14px; padding:10px 14px; border-radius:8px; background:#FBE0DC; color:#8E1A11; } .err:empty{ display:none; } .lang{ margin-top:8px; }
   </style>
 </head>
 <body>
@@ -25,5 +25,7 @@
     <label class="lab" for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required/>
     <button class="primary">登录</button>
   </form>
+  <script src="/static/i18n.js?v=1"></script>
+  <script>localize(document.body); document.querySelector('form').append(langButton('plain lang'));</script>
 </body>
 </html>

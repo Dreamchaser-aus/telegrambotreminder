@@ -198,15 +198,17 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
+<script src="/static/i18n.js?v=1"></script>
 <script>
-  const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? '吉隆坡' : TZ;
-  const PAGES = [['messages', '消息'], ['schedules', '排程'], ['chats', '频道群组'], ['logs', '记录'], ['users', '用户']];
+  localize(document.body);
+  const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
+  const PAGES = [['messages', $t('消息')], ['schedules', $t('排程')], ['chats', $t('频道群组')], ['logs', $t('记录')], ['users', $t('用户')]];
   const $ = (id) => document.getElementById(id);
   // 一律用 textContent 建立元素，避免把文案当成 HTML
   const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
   const label = (n, text) => { n.setAttribute('aria-label', text); return n; };
   const pad = (n) => String(n).padStart(2, '0'), hhmm = (s) => pad(s.hour) + ':' + pad(s.minute), mins = (s) => s.hour * 60 + s.minute;
-  const when = (iso) => new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  const when = (iso) => new Intl.DateTimeFormat(EN ? 'en-GB' : 'zh-CN', { timeZone: TZ, month: EN ? 'short' : 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
   const first = (t, n = 40) => { const l = t.trim().split('\n')[0]; return l.length > n ? l.slice(0, n) + '…' : l; };
 
   let me = null, bot = null, view = '';
@@ -222,9 +224,9 @@
   async function api(path, method, body) {
     const opt = { method: method || 'GET' };
     if (body instanceof FormData) opt.body = body; else if (body) { opt.body = JSON.stringify(body); opt.headers = { 'Content-Type': 'application/json' }; }
-    let r; try { r = await fetch(path, opt); } catch (e) { throw new Error('连不上服务器，请重试'); }
-    if (r.status === 401) { location.href = '/login'; throw new Error('登录已过期'); }
-    if (!r.ok) { const e = await r.json().catch(() => ({})); throw Object.assign(new Error(typeof e.detail === 'string' ? e.detail : '操作失败，请重试'), { status: r.status }); }
+    let r; try { r = await fetch(path, opt); } catch (e) { throw new Error($t('连不上服务器，请重试')); }
+    if (r.status === 401) { location.href = '/login'; throw new Error($t('登录已过期')); }
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw Object.assign(new Error(typeof e.detail === 'string' ? tr(e.detail) : $t('操作失败，请重试')), { status: r.status }); }
     return r.json();
   }
   // 读取期间如果切换了 bot，就丢掉旧结果，避免把 A 的数据显示在 B
@@ -264,25 +266,25 @@
     const home = $('goHome'); view === 'overview' ? home.setAttribute('aria-current', 'page') : home.removeAttribute('aria-current');
     $('botList').replaceChildren(...me.bots.map((x) => {
       const a = el('a', { className: 'item', href: url(x.id, bot ? view : 'messages') }, face(x), el('span', { className: 'n', textContent: x.name })); a.style.setProperty('--c', x.color);
-      if (x.state === 'error') a.append(el('span', { className: 'alert', textContent: '出错' })); else if (x.state === 'off') a.append(el('span', { className: 'alert calm', textContent: '停用' }));
+      if (x.state === 'error') a.append(el('span', { className: 'alert', textContent: $t('出错') })); else if (x.state === 'off') a.append(el('span', { className: 'alert calm', textContent: $t('停用') }));
       if (bot && bot.id === x.id) a.setAttribute('aria-current', 'true'); return a;
     }));
-    const end = $('sideEnd'); end.replaceChildren(); const t = el('a', { className: 'item', href: '#/team' }, el('span', { className: 'n', textContent: '同事账号' })); if (view === 'team') t.setAttribute('aria-current', 'page');
-    end.append(me.owner ? t : el('button', { className: 'item', textContent: '修改我的密码', onclick: changePassword }), el('form', { action: '/logout', method: 'post' }, el('button', { className: 'item', textContent: '退出（' + me.name + '）' })));
+    const end = $('sideEnd'); end.replaceChildren(); const t = el('a', { className: 'item', href: '#/team' }, el('span', { className: 'n', textContent: $t('同事账号') })); if (view === 'team') t.setAttribute('aria-current', 'page');
+    end.append(me.owner ? t : el('button', { className: 'item', textContent: $t('修改我的密码'), onclick: changePassword }), langButton('item'), el('form', { action: '/logout', method: 'post' }, el('button', { className: 'item', textContent: $t('退出（{0}）', me.name) })));
     $('nav').replaceChildren(...(bot ? PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
     $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; $('topFace').textContent = bot ? [...bot.name][0].toUpperCase() : '';
-    $('topName').textContent = bot ? bot.name : view === 'team' ? '同事账号' : '今日总览'; drawNext();
-    $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = '「' + bot.name + '」' + stateOf(bot)[0] + (bot.error ? '：' + bot.error : '') + (bot.state === 'off' ? '，不会发送也不会接收消息' : '');
+    $('topName').textContent = bot ? bot.name : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
+    $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = $t('「{0}」{1}{2}{3}', bot.name, stateOf(bot)[0], bot.error ? $t('：{0}', tr(bot.error)) : '', bot.state === 'off' ? $t('，不会发送也不会接收消息') : '');
     document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
   }
   // ================= 时间与节目表 =================
   const nowMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':'); return +p[0] * 60 + +p[1]; };
-  const span = (n) => (n >= 60 ? Math.floor(n / 60) + ' 小时' + (n % 60 ? ' ' : '') : '') + (n % 60 || n < 60 ? n % 60 + ' 分钟' : '');
+  const span = (n) => (n >= 60 ? $t('{0} 小时{1}', Math.floor(n / 60), n % 60 ? ' ' : '') : '') + (n % 60 || n < 60 ? $t('{0} 分钟', n % 60) : '');
   function nextOf(plan) { const now = nowMins(), list = [...plan].sort((a, c) => mins(a) - mins(c)), today = list.find((s) => mins(s) > now), n = today || list[0]; return n && { time: hhmm(n), today: !!today, wait: mins(n) - now + (today ? 0 : 1440) }; }
   function drawNext() {
     if (!me) return;
-    if (!bot) { $('topNote').textContent = view === 'team' ? '每人用自己的账号登录，只看到分配给他的品牌' : me.bots.length ? me.bots.length + ' 个品牌，共 ' + me.bots.reduce((n, x) => n + x.users, 0) + ' 位订阅者' : ''; return; }
-    const n = nextOf(bot.plan); $('topNote').textContent = !bot.enabled ? '已停用' : n ? '下一次发送：' + (n.today ? '今天 ' : '明天 ') + n.time + '，还有 ' + span(n.wait) : '没有排程，目前不会自动发送';
+    if (!bot) { $('topNote').textContent = view === 'team' ? $t('每人用自己的账号登录，只看到分配给他的品牌') : me.bots.length ? $t('{0} 个品牌，共 {1} 位订阅者', me.bots.length, me.bots.reduce((n, x) => n + x.users, 0)) : ''; return; }
+    const n = nextOf(bot.plan); $('topNote').textContent = !bot.enabled ? $t('已停用') : n ? $t('下一次发送：{0}{1}，还有 {2}', n.today ? $t('今天 ') : $t('明天 '), n.time, span(n.wait)) : $t('没有排程，目前不会自动发送');
   }
   // 一行一个品牌，横向是 24 小时
   function drawGuide(box, bots, named) {
@@ -290,31 +292,31 @@
     const rows = bots.map((x) => {
       const lane = el('div', { className: 'lane' }); lane.style.setProperty('--c', x.color); lane.setAttribute('role', 'img');
       const times = x.enabled ? [...new Map(x.plan.map((s) => [mins(s), s])).values()].sort((a, c) => mins(a) - mins(c)) : [];
-      lane.setAttribute('aria-label', x.name + '：' + (times.length ? times.map(hhmm).join('、') : '没有排程')); let last = -99;
+      lane.setAttribute('aria-label', $t('{0}：{1}', x.name, times.length ? times.map(hhmm).join($t('、')) : $t('没有排程'))); let last = -99;
       for (const s of times) {
         const m = mins(s), cls = m <= now ? 'done' : '', i = el('i', { className: cls, title: hhmm(s) }); i.style.left = at(m); lane.append(i);
         if (m / 14.4 - last >= tight) { const e = el('em', { className: cls, textContent: hhmm(s) }); e.style.left = Math.min(97, Math.max(3, m / 14.4)) + '%'; lane.append(e); last = m / 14.4; }
       }
-      if (!times.length) lane.append(el('span', { className: 'none', textContent: x.enabled ? '没有排程' : '已停用' }));
+      if (!times.length) lane.append(el('span', { className: 'none', textContent: x.enabled ? $t('没有排程') : $t('已停用') }));
       const u = el('u'); u.style.left = at(now); lane.append(u);
       return el('div', { className: 'gRow' }, ...(named ? [el('a', { className: 'gName', href: url(x.id, 'schedules') }, face(x), el('span', { textContent: x.name }))] : []), lane);
     });
     const axis = el('div', { className: 'axis' }); axis.setAttribute('aria-hidden', 'true');
     for (let h = 0; h <= 24; h += 3) { const t = el('span', { textContent: h }); t.style.left = at(h * 60); if (Math.abs(h * 60 - now) < (innerWidth < 820 ? 170 : 75)) t.style.visibility = 'hidden'; axis.append(t); }
-    const tag_ = el('span', { className: 'nowTag', textContent: '现在 ' + pad(Math.floor(now / 60)) + ':' + pad(now % 60) }); tag_.style.left = Math.min(93, Math.max(7, now / 14.4)) + '%'; axis.append(tag_);
+    const tag_ = el('span', { className: 'nowTag', textContent: $t('现在 {0}:{1}', pad(Math.floor(now / 60)), pad(now % 60)) }); tag_.style.left = Math.min(93, Math.max(7, now / 14.4)) + '%'; axis.append(tag_);
     box.replaceChildren(...rows, el('div', { className: 'gRow', style: 'border:0' }, ...(named ? [el('span')] : []), axis));
   }
   function tick() { drawNext(); if (view === 'overview') drawGuide($('guide'), me.bots, true); if (view === 'schedules' && bot) drawGuide($('guide1'), [bot], false); }
-  const stateOf = (x) => ({ running: ['运行中', 'go'], starting: ['启动中', 'warn'], error: ['出错', 'bad'], off: ['已停用', ''] }[x.state]);
+  const stateOf = (x) => ({ running: [$t('运行中'), 'go'], starting: [$t('启动中'), 'warn'], error: [$t('出错'), 'bad'], off: [$t('已停用'), ''] }[x.state]);
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
   const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), logs: () => loadLogs(), users: () => loadUsers() };
   async function route() {
     if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
-      if (!await ask('放弃还没保存的内容？', '「' + bot.name + '」正在编辑的文案还没保存。', '放弃并切换', true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
+      if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = '订阅用户'; }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -323,46 +325,46 @@
   // ================= 总览与 bot 管理 =================
   let ovTimer;
   const loadOverview = guard(async () => { clearTimeout(ovTimer); await loadMe(); drawOverview(); if (view === 'overview' && me.bots.some((x) => x.state === 'starting')) ovTimer = setTimeout(loadOverview, 2000); });
-  const bar = (s, c) => { const x = el('div', { className: 'bar' }); if (c) x.style.setProperty('--c', c); for (const [k, n] of [['s', s.sent], ['b', s.blocked], ['f', s.failed]]) if (n) { const i = el('i', { className: k }); i.style.width = (n / s.total * 100) + '%'; x.append(i); } x.setAttribute('role', 'img'); x.setAttribute('aria-label', '送达 ' + s.sent + '，拉黑 ' + s.blocked + '，失败 ' + s.failed + '，总共 ' + s.total); return x; };
+  const bar = (s, c) => { const x = el('div', { className: 'bar' }); if (c) x.style.setProperty('--c', c); for (const [k, n] of [['s', s.sent], ['b', s.blocked], ['f', s.failed]]) if (n) { const i = el('i', { className: k }); i.style.width = (n / s.total * 100) + '%'; x.append(i); } x.setAttribute('role', 'img'); x.setAttribute('aria-label', $t('送达 {0}，拉黑 {1}，失败 {2}，总共 {3}', s.sent, s.blocked, s.failed, s.total)); return x; };
   function drawOverview() {
-    $('addBot').hidden = !me.owner; $('guideBox').hidden = !me.bots.length; $('guideNote').textContent = TZ_NAME + '时间'; tick();
+    $('addBot').hidden = !me.owner; $('guideBox').hidden = !me.bots.length; $('guideNote').textContent = $t('{0}时间', TZ_NAME); tick();
     $('botCards').replaceChildren(...(me.bots.length ? me.bots.map((x) => {
       const [t, tone] = stateOf(x), l = x.last, info = el('div', {}, el('h2', {}, el('a', { href: url(x.id, 'messages'), textContent: x.name })), el('div', { className: 'row', style: 'gap:2px 10px' }, tag(t, tone), el('span', { className: 'small muted', textContent: x.username ? '@' + x.username : '' })));
-      if (x.error) info.append(el('p', { className: 'small red', textContent: x.error }));
+      if (x.error) info.append(el('p', { className: 'small red', textContent: tr(x.error) }));
       const acts = el('div', { className: 'row', style: 'gap:2px;justify-content:flex-end' });
-      if (me.owner) { acts.append(label(el('button', { className: 'plain', textContent: '设置', onclick: () => editBot(x) }), '设置 ' + x.name), label(el('button', { className: 'plain', textContent: x.enabled ? '停用' : '启用', onclick: () => toggleBot(x) }), (x.enabled ? '停用 ' : '启用 ') + x.name)); if (!x.enabled) acts.append(label(el('button', { className: 'plain red', textContent: '删除', onclick: () => deleteBot(x) }), '删除 ' + x.name)); }
-      return el('article', { className: 'botRow botc' }, el('div', { className: 'id' }, face(x), info), el('div', {}, el('div', { className: 'fig', textContent: x.users }), el('small', { textContent: '订阅者' })),
-        el('div', { className: 'last' }, ...(l ? [bar(l, x.color), el('div', { className: 'small muted', style: 'margin-top:6px', textContent: when(l.at) + ' 发送，送达 ' + Math.floor(l.sent / l.total * 100) + '%' })] : [el('span', { className: 'small muted', textContent: '还没有发送过' })])), acts);
-    }) : [el('div', { className: 'empty' }, el('h2', { textContent: me.owner ? '先新增第一个 bot' : '还没有分配品牌给你' }), el('p', { className: 'muted', textContent: me.owner ? '准备好 BotFather 给的 token，点「新增 bot」填入。' : '请主管理员在「同事账号」里勾选你可以管理的品牌。' }))]));
+      if (me.owner) { acts.append(label(el('button', { className: 'plain', textContent: $t('设置'), onclick: () => editBot(x) }), $t('设置 {0}', x.name)), label(el('button', { className: 'plain', textContent: x.enabled ? $t('停用') : $t('启用'), onclick: () => toggleBot(x) }), (x.enabled ? $t('停用 ') : $t('启用 ')) + x.name)); if (!x.enabled) acts.append(label(el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => deleteBot(x) }), $t('删除 {0}', x.name))); }
+      return el('article', { className: 'botRow botc' }, el('div', { className: 'id' }, face(x), info), el('div', {}, el('div', { className: 'fig', textContent: x.users }), el('small', { textContent: $t('订阅者') })),
+        el('div', { className: 'last' }, ...(l ? [bar(l, x.color), el('div', { className: 'small muted', style: 'margin-top:6px', textContent: $t('{0} 发送，送达 {1}%', when(l.at), Math.floor(l.sent / l.total * 100)) })] : [el('span', { className: 'small muted', textContent: $t('还没有发送过') })])), acts);
+    }) : [el('div', { className: 'empty' }, el('h2', { textContent: me.owner ? $t('先新增第一个 bot') : $t('还没有分配品牌给你') }), el('p', { className: 'muted', textContent: me.owner ? $t('准备好 BotFather 给的 token，点「新增 bot」填入。') : $t('请主管理员在「同事账号」里勾选你可以管理的品牌。') }))]));
   }
   const input = (type, value, ph) => el('input', { type, value: value || '', placeholder: ph || '', autocomplete: type === 'password' ? 'new-password' : 'off' });
   const area = (value, rows) => el('textarea', { value, rows: rows || 3 });
   function swatches(current) {
-    let v = current; const box = el('div', { className: 'swatches' }, ...me.colors.map(([c, n]) => { const i = el('input', { type: 'radio', name: 'color', checked: c === current, onchange: () => { v = c; } }); i.setAttribute('aria-label', n); const x = el('label', { title: n }, i); x.style.setProperty('--c', c); return x; }));
-    return [() => v, el('fieldset', {}, el('legend', { className: 'lab', textContent: '品牌颜色' }), box, el('p', { className: 'small muted', style: 'margin-top:6px', textContent: '进入这个品牌时，页面顶部会换成这个颜色，避免发错。' }))];
+    let v = current; const box = el('div', { className: 'swatches' }, ...me.colors.map(([c, zh]) => { const n = tr(zh); const i = el('input', { type: 'radio', name: 'color', checked: c === current, onchange: () => { v = c; } }); i.setAttribute('aria-label', n); const x = el('label', { title: n }, i); x.style.setProperty('--c', c); return x; }));
+    return [() => v, el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('品牌颜色') }), box, el('p', { className: 'small muted', style: 'margin-top:6px', textContent: $t('进入这个品牌时，页面顶部会换成这个颜色，避免发错。') }))];
   }
   function addBot() {
-    if (!me.can_add) { toast('请先在 Railway 设置 SECRET_KEY，才能安全保存 token'); return; }
-    const name = input('text', '', '例如品牌名'), token = input('password', '', '123456789:AA…');
-    form('新增 bot', '如果这个 bot 目前在别的程序上运行，请先停掉那边，否则两边会互相抢消息。', [field('名称', name, '只在后台显示'), field('Token', token, '从 @BotFather 复制，保存时会加密')], '新增', async () => {
-      const r = await api('/api/bots', 'POST', { name: name.value, token: token.value }); await loadMe(); location.hash = url(r.id, 'chats'); toast('已新增');
+    if (!me.can_add) { toast($t('请先在 Railway 设置 SECRET_KEY，才能安全保存 token')); return; }
+    const name = input('text', '', $t('例如品牌名')), token = input('password', '', '123456789:AA…');
+    form($t('新增 bot'), $t('如果这个 bot 目前在别的程序上运行，请先停掉那边，否则两边会互相抢消息。'), [field($t('名称'), name, $t('只在后台显示')), field('Token', token, $t('从 @BotFather 复制，保存时会加密'))], $t('新增'), async () => {
+      const r = await api('/api/bots', 'POST', { name: name.value, token: token.value }); await loadMe(); location.hash = url(r.id, 'chats'); toast($t('已新增'));
     });
   }
   const editBot = guard(async (x) => {
-    const d = await api('/api/bots/' + x.id), name = input('text', d.name), s = area(d.start_text), t = area(d.stop_text), n = area(d.none_text), [color, colorBox] = swatches(x.color), token = input('password', '', '不更换请留空');
-    form('设置「' + x.name + '」', '', [field('名称', name), colorBox, field('用户发送 /start 时回复', s), field('用户发送 /stop 时回复', t), field('没订阅的人发送 /stop 时回复', n), field('更换 token', token, '只有在 BotFather 重置过 token 时才需要')], '保存', async () => {
+    const d = await api('/api/bots/' + x.id), name = input('text', d.name), s = area(d.start_text), t = area(d.stop_text), n = area(d.none_text), [color, colorBox] = swatches(x.color), token = input('password', '', $t('不更换请留空'));
+    form($t('设置「{0}」', x.name), '', [field($t('名称'), name), colorBox, field($t('用户发送 /start 时回复'), s), field($t('用户发送 /stop 时回复'), t), field($t('没订阅的人发送 /stop 时回复'), n), field($t('更换 token'), token, $t('只有在 BotFather 重置过 token 时才需要'))], $t('保存'), async () => {
       const body = { name: name.value, color: color(), start_text: s.value, stop_text: t.value, none_text: n.value }; if (token.value.trim()) body.token = token.value;
-      await api('/api/bots/' + x.id, 'PATCH', body); await loadOverview(); toast('已保存');
+      await api('/api/bots/' + x.id, 'PATCH', body); await loadOverview(); toast($t('已保存'));
     });
   });
   const toggleBot = guard(async (x) => {
-    if (x.enabled && !await ask('停用「' + x.name + '」？', '它会停止接收指令、定时发送和自动转发。数据都会保留，随时可以重新启用。', '停用', true)) return;
+    if (x.enabled && !await ask($t('停用「{0}」？', x.name), $t('它会停止接收指令、定时发送和自动转发。数据都会保留，随时可以重新启用。'), $t('停用'), true)) return;
     await api('/api/bots/' + x.id, 'PATCH', { enabled: !x.enabled }); await loadOverview();
   });
   function deleteBot(x) {
     const typed = input('text');
-    form('永久删除「' + x.name + '」？', x.users + ' 位订阅者、消息、排程和记录都会删除，无法恢复。建议先到「用户」导出 CSV。', [field('输入名称「' + x.name + '」确认', typed)], '永久删除', async () => {
-      if (typed.value.trim() !== x.name) throw new Error('名称不一致'); await api('/api/bots/' + x.id, 'DELETE'); await loadOverview(); toast('已删除');
+    form($t('永久删除「{0}」？', x.name), $t('{0} 位订阅者、消息、排程和记录都会删除，无法恢复。建议先到「用户」导出 CSV。', x.users), [field($t('输入名称「{0}」确认', x.name), typed)], $t('永久删除'), async () => {
+      if (typed.value.trim() !== x.name) throw new Error($t('名称不一致')); await api('/api/bots/' + x.id, 'DELETE'); await loadOverview(); toast($t('已删除'));
     });
   }
 
@@ -370,23 +372,23 @@
   const loadTeam = guard(async () => {
     const list = await api('/api/accounts'); if (view !== 'team') return;
     $('accList').replaceChildren(...(list.length ? list.map((a) => el('article', { className: 'card log' },
-      el('div', { className: 'head' }, el('div', { className: 'row' }, el('h2', { textContent: a.username }), a.enabled ? '' : tag('已停用')),
-        el('div', { className: 'row' }, el('button', { textContent: '编辑', onclick: () => editAcc(a) }), el('button', { className: 'plain red', textContent: '删除', onclick: () => delAcc(a) }))),
-      el('p', { className: 'muted', textContent: a.bots.length ? '可以管理：' + me.bots.filter((x) => a.bots.includes(x.id)).map((x) => x.name).join('、') : '还没有分配 bot' }))) : [el('div', { className: 'card empty' }, el('h2', { textContent: '还没有同事账号' }), el('p', { className: 'muted', textContent: '新增后，同事就能用自己的账号登录，只看到你勾选的品牌。' }))]));
+      el('div', { className: 'head' }, el('div', { className: 'row' }, el('h2', { textContent: a.username }), a.enabled ? '' : tag($t('已停用'))),
+        el('div', { className: 'row' }, el('button', { textContent: $t('编辑'), onclick: () => editAcc(a) }), el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => delAcc(a) }))),
+      el('p', { className: 'muted', textContent: a.bots.length ? $t('可以管理：{0}', me.bots.filter((x) => a.bots.includes(x.id)).map((x) => x.name).join($t('、'))) : $t('还没有分配 bot') }))) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有同事账号') }), el('p', { className: 'muted', textContent: $t('新增后，同事就能用自己的账号登录，只看到你勾选的品牌。') }))]));
   });
-  function botPick(chosen) { const s = new Set(chosen); return [s, el('fieldset', {}, el('legend', { className: 'lab', textContent: '可以管理的 bot' }), el('div', { className: 'checks' }, ...me.bots.map((x) => check(x.name, s.has(x.id), (on) => { on ? s.add(x.id) : s.delete(x.id); }))))]; }
+  function botPick(chosen) { const s = new Set(chosen); return [s, el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('可以管理的 bot') }), el('div', { className: 'checks' }, ...me.bots.map((x) => check(x.name, s.has(x.id), (on) => { on ? s.add(x.id) : s.delete(x.id); }))))]; }
   function addAcc() {
-    const u = input('text', '', '例如 amy'), p = input('password'), [s, box] = botPick([]);
-    form('新增同事', '请用安全的方式把密码交给对方，并提醒他登录后在「菜单」里改掉。', [field('用户名', u, '英文字母、数字或 . _ -'), field('初始密码', p, '至少 10 个字符'), box], '新增', async () => { await api('/api/accounts', 'POST', { username: u.value, password: p.value, bots: [...s] }); await loadTeam(); toast('已新增'); });
+    const u = input('text', '', $t('例如 amy')), p = input('password'), [s, box] = botPick([]);
+    form($t('新增同事'), $t('请用安全的方式把密码交给对方，并提醒他登录后在左侧栏修改。'), [field($t('用户名'), u, $t('英文字母、数字或 . _ -')), field($t('初始密码'), p, $t('至少 10 个字符')), box], $t('新增'), async () => { await api('/api/accounts', 'POST', { username: u.value, password: p.value, bots: [...s] }); await loadTeam(); toast($t('已新增')); });
   }
   function editAcc(a) {
-    const p = input('password', '', '不更改请留空'), [s, box] = botPick(a.bots); let on = a.enabled;
-    form('编辑「' + a.username + '」', '', [box, check('允许登录', on, (v) => { on = v; }), field('重设密码', p, '至少 10 个字符；重设后他需要重新登录')], '保存', async () => { const body = { bots: [...s], enabled: on }; if (p.value) body.password = p.value; await api('/api/accounts/' + a.id, 'PATCH', body); await loadTeam(); toast('已保存'); });
+    const p = input('password', '', $t('不更改请留空')), [s, box] = botPick(a.bots); let on = a.enabled;
+    form($t('编辑「{0}」', a.username), '', [box, check($t('允许登录'), on, (v) => { on = v; }), field($t('重设密码'), p, $t('至少 10 个字符；重设后他需要重新登录'))], $t('保存'), async () => { const body = { bots: [...s], enabled: on }; if (p.value) body.password = p.value; await api('/api/accounts/' + a.id, 'PATCH', body); await loadTeam(); toast($t('已保存')); });
   }
-  const delAcc = guard(async (a) => { if (!await ask('删除账号「' + a.username + '」？', '他会马上无法使用后台。他做过的发送记录会保留。', '删除', true)) return; await api('/api/accounts/' + a.id, 'DELETE'); await loadTeam(); });
+  const delAcc = guard(async (a) => { if (!await ask($t('删除账号「{0}」？', a.username), $t('他会马上无法使用后台。他做过的发送记录会保留。'), $t('删除'), true)) return; await api('/api/accounts/' + a.id, 'DELETE'); await loadTeam(); });
   function changePassword() {
     if ($('sidebar').classList.contains('open')) toggleMenu(false); const o = el('input', { type: 'password', autocomplete: 'current-password' }), n = input('password');
-    form('修改我的密码', '', [field('目前的密码', o), field('新密码', n, '至少 10 个字符')], '修改', async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast('密码已修改，其他设备需要重新登录'); });
+    form($t('修改我的密码'), '', [field($t('目前的密码'), o), field($t('新密码'), n, $t('至少 10 个字符'))], $t('修改'), async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast($t('密码已修改，其他设备需要重新登录')); });
   }
 
   // ================= 消息 =================
@@ -397,151 +399,151 @@
   const dirty = () => !!bot && !!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '');
   const loadMessages = guard(async () => { messages = await b('messages'); drawMessages(); drawSetup(); });
   function drawSetup() {
-    const reach = subs > 0 || chats.length > 0, steps = [[reach, '连接频道或群组', '把 bot 加进去，或让用户向它发送 /start。', '去连接', () => { location.hash = url(bot.id, 'chats'); }],
-      [messages.length > 0, '写第一条消息', '在下方输入文案，可以加图片。', '开始写', () => { $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); }],
-      [slots.length > 0, '设定发送时间', '选时间、内容和发送对象。', '新增排程', () => editSlot(null)]];
+    const reach = subs > 0 || chats.length > 0, steps = [[reach, $t('连接频道或群组'), $t('把 bot 加进去，或让用户向它发送 /start。'), $t('去连接'), () => { location.hash = url(bot.id, 'chats'); }],
+      [messages.length > 0, $t('写第一条消息'), $t('在下方输入文案，可以加图片。'), $t('开始写'), () => { $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); }],
+      [slots.length > 0, $t('设定发送时间'), $t('选时间、内容和发送对象。'), $t('新增排程'), () => editSlot(null)]];
     $('setup').hidden = steps.every((x) => x[0]); const first_ = steps.findIndex((x) => !x[0]);
-    $('setup').replaceChildren(el('h2', { textContent: '还差 ' + steps.filter((x) => !x[0]).length + ' 步，「' + bot.name + '」就会自动发送' }), el('ol', {}, ...steps.map(([ok, t, d, act, go], i) => { const li = el('li', { className: ok ? 'ok' : '' }, el('span', { textContent: ok ? '✓' : i + 1 }), el('div', {}, el('b', { textContent: t }), el('p', { className: 'small muted', textContent: ok ? '已完成' : d }))); if (i === first_) li.lastChild.append(el('button', { textContent: act, onclick: go })); return li; })));
+    $('setup').replaceChildren(el('h2', { textContent: $t('还差 {0} 步，「{1}」就会自动发送', steps.filter((x) => !x[0]).length, bot.name) }), el('ol', {}, ...steps.map(([ok, t, d, act, go], i) => { const li = el('li', { className: ok ? 'ok' : '' }, el('span', { textContent: ok ? '✓' : i + 1 }), el('div', {}, el('b', { textContent: t }), el('p', { className: 'small muted', textContent: ok ? $t('已完成') : d }))); if (i === first_) li.lastChild.append(el('button', { textContent: act, onclick: go })); return li; })));
   }
   function drawMessages() {
-    $('msgNote').textContent = messages.length ? '共 ' + messages.length + ' 条' : '还没有消息，写好的第一条会显示在这里。';
+    $('msgNote').textContent = messages.length ? $t('共 {0} 条', messages.length) : $t('还没有消息，写好的第一条会显示在这里。');
     $('msgList').replaceChildren(...messages.map((m) => {
       const c = el('article', { className: 'card msg' + (editing && editing.id === m.id ? ' on' : '') });
-      if (m.image) c.append(el('a', { className: 'pic', href: media(m.image), target: '_blank' }, el('img', { src: media(m.image), alt: '消息配图', loading: 'lazy' })));
+      if (m.image) c.append(el('a', { className: 'pic', href: media(m.image), target: '_blank' }, el('img', { src: media(m.image), alt: $t('消息配图'), loading: 'lazy' })));
       const long = m.text.length > 260 || m.text.split('\n').length > 6, body = el('div', { className: 'body' + (long ? ' long' : ''), textContent: m.text }), t = el('div', { className: 'txt' }, body);
-      if (long) { const more = el('button', { className: 'plain more', textContent: '展开全文', onclick: () => { more.textContent = body.classList.toggle('long') ? '展开全文' : '收起'; } }); t.append(more); }
+      if (long) { const more = el('button', { className: 'plain more', textContent: $t('展开全文'), onclick: () => { more.textContent = body.classList.toggle('long') ? $t('展开全文') : $t('收起'); } }); t.append(more); }
       const own = [...new Set(slots.filter((s) => s.message_id === m.id).map(hhmm))], pool = slots.some((s) => s.message_id === null), uses = el('div', { className: 'uses' });
-      if (own.length) uses.append('每天 ', el('b', { textContent: own.join('、') }), ' 发送' + (pool ? '，也会被随机抽到' : '')); else uses.textContent = pool ? '在随机抽选里' : '还没有排程用到';
-      t.append(uses); c.append(t, el('div', { className: 'acts' }, el('button', { className: 'plain', textContent: '编辑', onclick: () => startEdit(m) }), el('button', { className: 'plain red', textContent: '删除', onclick: () => delMessage(m) })));
+      if (own.length) uses.append($t('每天 '), el('b', { textContent: own.join($t('、')) }), $t(' 发送{0}', pool ? $t('，也会被随机抽到') : '')); else uses.textContent = pool ? $t('在随机抽选里') : $t('还没有排程用到');
+      t.append(uses); c.append(t, el('div', { className: 'acts' }, el('button', { className: 'plain', textContent: $t('编辑'), onclick: () => startEdit(m) }), el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => delMessage(m) })));
       return c;
     }));
   }
   function drawForm() {
     const text = shown($('draft').value), img = editing ? !!editing.image : !!imageFile, max = img ? 1024 : 4096, over = text.length > max;
-    $('formTitle').textContent = editing ? '编辑消息' : '新增消息'; $('imageRow').hidden = !!editing; $('cancelBtn').hidden = !editing;
-    $('count').textContent = text.length + ' / ' + max; $('count').className = over ? 'small red' : 'small muted'; $('over').hidden = !over; $('over').textContent = '超出 Telegram 上限，请删减。' + (img ? '带图片时最多 1024 字。' : '');
-    $('imageLabel').textContent = imageFile ? '更换图片' : '添加图片（可选）'; $('clearImage').hidden = !imageFile;
+    $('formTitle').textContent = editing ? $t('编辑消息') : $t('新增消息'); $('imageRow').hidden = !!editing; $('cancelBtn').hidden = !editing;
+    $('count').textContent = text.length + ' / ' + max; $('count').className = over ? 'small red' : 'small muted'; $('over').hidden = !over; $('over').textContent = $t('超出 Telegram 上限，请删减。{0}', img ? $t('带图片时最多 1024 字。') : '');
+    $('imageLabel').textContent = imageFile ? $t('更换图片') : $t('添加图片（可选）'); $('clearImage').hidden = !imageFile;
     const src = editing ? (editing.image ? media(editing.image) : '') : imageUrl; $('pvImage').hidden = !src; if (src) $('pvImage').src = src; else $('pvImage').removeAttribute('src');
-    $('pvText').textContent = text || '文案会显示在这里，换行也会保留。'; $('pvText').className = text ? '' : 'muted';
-    $('saveBtn').textContent = busy ? '正在保存…' : editing ? '保存修改' : '加入消息'; $('saveBtn').disabled = busy || over || !text;
+    $('pvText').textContent = text || $t('文案会显示在这里，换行也会保留。'); $('pvText').className = text ? '' : 'muted';
+    $('saveBtn').textContent = busy ? $t('正在保存…') : editing ? $t('保存修改') : $t('加入消息'); $('saveBtn').disabled = busy || over || !text;
   }
   function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
   function resetForm() { editing = null; $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
   async function startEdit(m) {
-    if (dirty() && !await ask('放弃还没保存的内容？', '正在编辑的文案会被替换。', '放弃并继续', true)) return;
+    if (dirty() && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
     setImage(null); editing = m; $('draft').value = m.text; drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
   }
-  const delMessage = guard(async (m) => { if (!await ask('删除这条消息？', '「' + first(m.text) + '」删除后无法恢复。', '删除', true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast('已删除'); await loadMessages(); });
+  const delMessage = guard(async (m) => { if (!await ask($t('删除这条消息？'), $t('「{0}」删除后无法恢复。', first(m.text)), $t('删除'), true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast($t('已删除')); await loadMessages(); });
   const saveMessage = guard(async () => {
     if ($('saveBtn').disabled) return; busy = true; drawForm(); const was = editing;
     try {
       if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
       else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
-      resetForm(); toast(was ? '已保存' : '已加入'); await loadMessages();
+      resetForm(); toast(was ? $t('已保存') : $t('已加入')); await loadMessages();
     } finally { busy = false; drawForm(); }
   });
 
   // ================= 选择「发什么、发给谁」 =================
   function destPicker(start) {
     const s = { message_id: start.message_id ?? null, to_users: !!start.to_users, targets: new Set(start.targets || []) };
-    const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: '每次随机抽一条（共 ' + messages.length + ' 条）' }), ...messages.map((m) => el('option', { value: m.id, textContent: (m.image ? '［图］' : '') + first(m.text, 36) })));
+    const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: $t('每次随机抽一条（共 {0} 条）', messages.length) }), ...messages.map((m) => el('option', { value: m.id, textContent: (m.image ? $t('［图］') : '') + first(m.text, 36) })));
     sel.value = s.message_id ?? '';
-    const box = el('fieldset', {}, el('legend', { className: 'lab', textContent: '发给谁' }));
+    const box = el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('发给谁') }));
     const live = chats.filter((c) => c.active);
     const draw = () => {
-      box.replaceChildren(box.firstChild, check('全部个人订阅者（' + subs + ' 位）', s.to_users, (on) => { s.to_users = on; }));
-      for (const [kind, name] of [['channel', '频道'], ['group', '群组']]) {
+      box.replaceChildren(box.firstChild, check($t('全部个人订阅者（{0} 位）', subs), s.to_users, (on) => { s.to_users = on; }));
+      for (const [kind, name] of [['channel', $t('频道')], ['group', $t('群组')]]) {
         const list = live.filter((c) => c.kind === kind); if (!list.length) continue;
-        const grid = el('div', { className: 'checks' }); if (list.length > 1) grid.append(check('全部' + name, list.every((c) => s.targets.has(c.id)), (on) => { list.forEach((c) => on ? s.targets.add(c.id) : s.targets.delete(c.id)); draw(); }));
+        const grid = el('div', { className: 'checks' }); if (list.length > 1) grid.append(check(kind === 'channel' ? $t('全部频道') : $t('全部群组'), list.every((c) => s.targets.has(c.id)), (on) => { list.forEach((c) => on ? s.targets.add(c.id) : s.targets.delete(c.id)); draw(); }));
         grid.append(...list.map((c) => check(c.title, s.targets.has(c.id), (on) => { on ? s.targets.add(c.id) : s.targets.delete(c.id); draw(); })));
         box.append(el('div', { className: 'small muted', textContent: name, style: 'margin-top:8px' }), grid);
       }
-      if (!live.length) box.append(el('p', { className: 'small muted', textContent: '还没有连接频道或群组，可以到「频道」页连接。' }));
+      if (!live.length) box.append(el('p', { className: 'small muted', textContent: $t('还没有连接频道或群组，可以到「频道群组」页连接。') }));
     };
     draw();
-    return { state: s, fields: [field('发哪条消息', sel), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets] }) };
+    return { state: s, fields: [field($t('发哪条消息'), sel), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets] }) };
   }
-  const describe = (s) => { const names = s.targets.map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift('个人订阅者（' + subs + ' 位）'); return names.length ? names.join('、') : '没有发送对象，不会发送'; };
+  const describe = (s) => { const names = s.targets.map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
   const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
   const sendNow = guard(async () => {
-    await refreshAll(); if (!messages.length) { toast('还没有消息，请先新增一条'); return; }
+    await refreshAll(); if (!messages.length) { toast($t('还没有消息，请先新增一条')); return; }
     const p = destPicker({}), name = bot.name;
-    form('用「' + name + '」立即群发', '发出后无法撤回。', p.fields, '下一步', async () => {
-      const d = p.body(); if (!d.to_users && !d.targets.length) throw new Error('请至少选一个发送对象');
+    form($t('用「{0}」立即群发', name), $t('发出后无法撤回。'), p.fields, $t('下一步'), async () => {
+      const d = p.body(); if (!d.to_users && !d.targets.length) throw new Error($t('请至少选一个发送对象'));
       const m = messages.find((x) => x.id === d.message_id);
-      if (!await ask('确定用「' + name + '」发送？', '内容：' + (m ? '「' + first(m.text) + '」' : '随机抽一条') + '。发给：' + describe(d) + '。', '确认群发')) throw new Error('还没有发送');
-      await b('sends', 'POST', d); toast('已开始群发', '查看进度', () => { location.hash = url(bot.id, 'logs'); });
+      if (!await ask($t('确定用「{0}」发送？', name), $t('内容：{0}。发给：{1}。', m ? $t('「{0}」', first(m.text)) : $t('随机抽一条'), describe(d)), $t('确认群发'))) throw new Error($t('还没有发送'));
+      await b('sends', 'POST', d); toast($t('已开始群发'), $t('查看进度'), () => { location.hash = url(bot.id, 'logs'); });
     });
   });
 
   // ================= 排程 =================
   const loadSlots = guard(async () => { const list = b('schedules'); await refreshAll(); slots = await list; bot.plan = slots.map((s) => ({ hour: s.hour, minute: s.minute })); drawSlots(); tick(); if (view === 'messages') { drawMessages(); drawSetup(); } });
   function drawSlots() {
-    $('slotNote').textContent = '按' + TZ_NAME + '时间。每个排程可以发不同的内容到不同的地方。';
+    $('slotNote').textContent = $t('按{0}时间。每个排程可以发不同的内容到不同的地方。', TZ_NAME);
     $('slotList').replaceChildren(...(slots.length ? slots.map((s) => {
       const m = messages.find((x) => x.id === s.message_id);
-      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('div', { className: 'grow' }, el('div', { className: 'clip', textContent: m ? (m.image ? '［图］' : '') + first(m.text, 80) : '每次随机抽一条' }), el('div', { className: 'small muted', textContent: '发给：' + describe(s) })),
-        el('div', { className: 'row', style: 'gap:2px;flex-wrap:nowrap' }, label(el('button', { className: 'plain', textContent: '编辑', onclick: () => editSlot(s) }), '编辑 ' + hhmm(s)), label(el('button', { className: 'plain red', textContent: '删除', onclick: () => delSlot(s) }), '删除 ' + hhmm(s))));
-    }) : [el('div', { className: 'empty' }, el('h2', { textContent: '还没有排程' }), el('p', { className: 'muted', textContent: '设定时间后，bot 每天会自动发送。' }), el('button', { textContent: '新增排程', onclick: () => editSlot(null) }))]));
+      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('div', { className: 'grow' }, el('div', { className: 'clip', textContent: m ? (m.image ? $t('［图］') : '') + first(m.text, 80) : $t('每次随机抽一条') }), el('div', { className: 'small muted', textContent: $t('发给：{0}', describe(s)) })),
+        el('div', { className: 'row', style: 'gap:2px;flex-wrap:nowrap' }, label(el('button', { className: 'plain', textContent: $t('编辑'), onclick: () => editSlot(s) }), $t('编辑 {0}', hhmm(s))), label(el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => delSlot(s) }), $t('删除 {0}', hhmm(s)))));
+    }) : [el('div', { className: 'empty' }, el('h2', { textContent: $t('还没有排程') }), el('p', { className: 'muted', textContent: $t('设定时间后，bot 每天会自动发送。') }), el('button', { textContent: $t('新增排程'), onclick: () => editSlot(null) }))]));
   }
   const editSlot = guard(async (s) => {
     await refreshAll(); const time = el('input', { type: 'time', value: s ? hhmm(s) : '' }), p = destPicker(s || {});
-    form(s ? '编辑排程' : '新增排程', '「' + bot.name + '」每天在这个时间发送（' + TZ_NAME + '时间）。', [field('时间', time), ...p.fields], s ? '保存' : '新增', async () => {
-      const t = /^(\d\d):(\d\d)/.exec(time.value); if (!t) throw new Error('请选择时间');
-      await b('schedules' + (s ? '/' + s.id : ''), s ? 'PATCH' : 'POST', { hour: +t[1], minute: +t[2], ...p.body() }); await loadSlots(); toast('已保存');
+    form(s ? $t('编辑排程') : $t('新增排程'), $t('「{0}」每天在这个时间发送（{1}时间）。', bot.name, TZ_NAME), [field($t('时间'), time), ...p.fields], s ? $t('保存') : $t('新增'), async () => {
+      const t = /^(\d\d):(\d\d)/.exec(time.value); if (!t) throw new Error($t('请选择时间'));
+      await b('schedules' + (s ? '/' + s.id : ''), s ? 'PATCH' : 'POST', { hour: +t[1], minute: +t[2], ...p.body() }); await loadSlots(); toast($t('已保存'));
     });
   });
   const delSlot = guard(async (s) => {
     await b('schedules/' + s.id, 'DELETE'); await loadSlots();
-    toast('已删除 ' + hhmm(s), '撤销', guard(async () => { await b('schedules', 'POST', { hour: s.hour, minute: s.minute, message_id: s.message_id, to_users: s.to_users, targets: s.targets }); await loadSlots(); }));
+    toast($t('已删除 {0}', hhmm(s)), $t('撤销'), guard(async () => { await b('schedules', 'POST', { hour: s.hour, minute: s.minute, message_id: s.message_id, to_users: s.to_users, targets: s.targets }); await loadSlots(); }));
   });
 
   // ================= 频道与群组 =================
   const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
-  const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast('已保存，对之后的新帖子生效'); } finally { await loadChats(); } });
-  const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: '移除', onclick: () => leaveChat(c) }), '移除 ' + c.title);
+  const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast($t('已保存，对之后的新帖子生效')); } finally { await loadChats(); } });
+  const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => leaveChat(c) }), $t('移除 {0}', c.title));
   function drawChats(delay) {
     const chans = chats.filter((c) => c.kind === 'channel'), grps = chats.filter((c) => c.kind === 'group');
-    $('chatNote').textContent = '可以在「排程」里把消息发到这些地方。也可以打开自动转发：你在频道发帖后，bot 会等 ' + delay + ' 秒再转发，期间可以改帖、删帖或在「记录」里取消。';
+    $('chatNote').textContent = $t('可以在「排程」里把消息发到这些地方。也可以打开自动转发：你在频道发帖后，bot 会等 {0} 秒再转发，期间可以改帖、删帖或在「记录」里取消。', delay);
     $('channelList').replaceChildren(...(chans.length ? chans.map((c) => {
-      const on = c.to_users || c.targets.length, box = el('fieldset', {}, el('legend', { className: 'lab', textContent: '自动转给这些群组' }));
-      const card = el('article', { className: 'card chan' + (c.active ? '' : ' off') }, el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: c.title }), tag(!c.active ? 'bot 已不在频道里' : on ? '自动转发中' : '未开启自动转发', !c.active ? 'bad' : on ? 'go' : '')), leaveBtn(c)),
-        check('自动转给全部个人订阅者（' + subs + ' 位）', c.to_users, (v) => setChat(c, { to_users: v })));
+      const on = c.to_users || c.targets.length, box = el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('自动转给这些群组') }));
+      const card = el('article', { className: 'card chan' + (c.active ? '' : ' off') }, el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: c.title }), tag(!c.active ? $t('bot 已不在频道里') : on ? $t('自动转发中') : $t('未开启自动转发'), !c.active ? 'bad' : on ? 'go' : '')), leaveBtn(c)),
+        check($t('自动转给全部个人订阅者（{0} 位）', subs), c.to_users, (v) => setChat(c, { to_users: v })));
       if (grps.length) {
-        const list = el('div', { className: 'checks' }); if (grps.length > 1) list.append(check('全部群组', grps.every((g) => c.targets.includes(g.id)), (v) => setChat(c, { targets: v ? grps.map((g) => g.id) : [] })));
-        list.append(...grps.map((g) => check(g.title + (g.active ? '' : '（bot 已不在群里）'), c.targets.includes(g.id), (v) => setChat(c, { targets: v ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) })))); box.append(list);
-      } else box.append(el('p', { className: 'muted', textContent: '还没有群组。把 bot 加进群后会显示在这里。' }));
-      const sel = el('select', { onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: '显示来自哪个频道（浏览数会一起计算）' }), el('option', { value: 'copy', textContent: '隐藏来源，像 bot 自己发的（不计浏览数）' })); sel.value = c.mode;
-      card.append(box, field('转发方式', sel)); return card;
-    }) : [el('div', { className: 'card empty' }, el('h2', { textContent: '还没有连接频道' }), el('p', { className: 'muted', textContent: '在 Telegram 把 ' + (bot.username ? '@' + bot.username : '这个 bot') + ' 设为频道管理员，它就会出现在这里。' }))]));
-    $('groupHead').textContent = '群组（' + grps.length + '）';
-    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'head' + (g.active ? '' : ' off') }, el('span', { textContent: g.title + (g.active ? '' : '（bot 已不在群里）'), style: 'overflow-wrap:anywhere' }), leaveBtn(g))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: '还没有群组' })]));
+        const list = el('div', { className: 'checks' }); if (grps.length > 1) list.append(check($t('全部群组'), grps.every((g) => c.targets.includes(g.id)), (v) => setChat(c, { targets: v ? grps.map((g) => g.id) : [] })));
+        list.append(...grps.map((g) => check(g.title + (g.active ? '' : $t('（bot 已不在群里）')), c.targets.includes(g.id), (v) => setChat(c, { targets: v ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) })))); box.append(list);
+      } else box.append(el('p', { className: 'muted', textContent: $t('还没有群组。把 bot 加进群后会显示在这里。') }));
+      const sel = el('select', { onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: $t('显示来自哪个频道（浏览数会一起计算）') }), el('option', { value: 'copy', textContent: $t('隐藏来源，像 bot 自己发的（不计浏览数）') })); sel.value = c.mode;
+      card.append(box, field($t('转发方式'), sel)); return card;
+    }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有连接频道') }), el('p', { className: 'muted', textContent: $t('在 Telegram 把 {0} 设为频道管理员，它就会出现在这里。', bot.username ? '@' + bot.username : $t('这个 bot')) }))]));
+    $('groupHead').textContent = $t('群组（{0}）', grps.length);
+    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'head' + (g.active ? '' : ' off') }, el('span', { textContent: g.title + (g.active ? '' : $t('（bot 已不在群里）')), style: 'overflow-wrap:anywhere' }), leaveBtn(g))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: $t('还没有群组') })]));
   }
-  const leaveChat = guard(async (c) => { if (!await ask('移除「' + c.title + '」？', '「' + bot.name + '」会退出这个' + (c.kind === 'channel' ? '频道' : '群组') + '，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', '移除并退出', true)) return; await b('chats/' + c.id, 'DELETE'); toast('已移除'); await loadChats(); });
-  const addChat = guard(async () => { const ref = $('ref').value.trim(); if (!ref) { $('ref').focus(); return; } const r = await b('chats', 'POST', { ref }); $('ref').value = ''; toast('已连接 ' + r.title); await loadChats(); });
+  const leaveChat = guard(async (c) => { if (!await ask($t('移除「{0}」？', c.title), c.kind === 'channel' ? $t('「{0}」会退出这个频道，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', bot.name) : $t('「{0}」会退出这个群组，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', bot.name), $t('移除并退出'), true)) return; await b('chats/' + c.id, 'DELETE'); toast($t('已移除')); await loadChats(); });
+  const addChat = guard(async () => { const ref = $('ref').value.trim(); if (!ref) { $('ref').focus(); return; } const r = await b('chats', 'POST', { ref }); $('ref').value = ''; toast($t('已连接 {0}', r.title)); await loadChats(); });
 
   // ================= 记录与名单 =================
   let logTimer, who = null;
-  const STATUS = { pending: ['等待发送', 'warn'], sending: ['发送中', 'go'], done: ['已完成', 'go'], stopped: ['已停止', ''], interrupted: ['中断', 'bad'], failed: ['失败', 'bad'], skipped: ['没有发送', ''] };
-  const origin = (r) => r.kind === 'channel' ? '频道：' + r.source : r.kind === 'manual' ? '手动群发' + (r.actor ? '（' + r.actor + '）' : '') : '定时发送';
+  const STATUS = { pending: [$t('等待发送'), 'warn'], sending: [$t('发送中'), 'go'], done: [$t('已完成'), 'go'], stopped: [$t('已停止'), ''], interrupted: [$t('中断'), 'bad'], failed: [$t('失败'), 'bad'], skipped: [$t('没有发送'), ''] };
+  const origin = (r) => r.kind === 'channel' ? $t('频道：{0}', r.source) : r.kind === 'manual' ? $t('手动群发{0}', r.actor ? $t('（{0}）', r.actor) : '') : $t('定时发送');
   const loadLogs = guard(async () => {
     clearTimeout(logTimer); const rows = await b('sends'); if (view !== 'logs') return;
     $('logList').replaceChildren(...(rows.length ? rows.map((r) => {
       const [t, tone] = STATUS[r.status] || [r.status, ''], live = r.status === 'pending' || r.status === 'sending';
       const head = el('div', { className: 'head' }, el('div', { className: 'row' }, tag(t, tone), el('b', { textContent: when(r.created_at) }), el('span', { className: 'muted', textContent: origin(r) })));
-      if (live) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? '取消' : '停止', onclick: () => stopLog(r) }));
-      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: r.snippet }));
+      if (live) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? $t('取消') : $t('停止'), onclick: () => stopLog(r) }));
+      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: tr(r.snippet, true) }));
       if (r.total) {
-        const num = (n, t, k) => el(r.details ? 'button' : 'span', r.details ? { className: 'num', title: '查看名单', onclick: () => openWho(r, k) } : {}, el('em', { className: k[0] }), el('b', { textContent: n }), ' ' + t);
-        card.append(bar(r), el('div', { className: 'nums' }, num(r.sent, '送达', 'sent'), num(r.blocked, '拉黑或移除', 'blocked'), num(r.failed, '失败', 'failed'), el('span', { className: 'muted', style: 'align-self:center', textContent: '共 ' + r.total + ' 个对象' + (r.details ? '' : r.status === 'sending' ? '，名单稍后可以查看' : '，这次没有记录名单') })));
+        const num = (n, t, k) => el(r.details ? 'button' : 'span', r.details ? { className: 'num', title: $t('查看名单'), onclick: () => openWho(r, k) } : {}, el('em', { className: k[0] }), el('b', { textContent: n }), ' ' + t);
+        card.append(bar(r), el('div', { className: 'nums' }, num(r.sent, $t('送达'), 'sent'), num(r.blocked, $t('拉黑或移除'), 'blocked'), num(r.failed, $t('失败'), 'failed'), el('span', { className: 'muted', style: 'align-self:center', textContent: $t('共 {0} 个对象{1}', r.total, r.details ? '' : r.status === 'sending' ? $t('，名单稍后可以查看') : $t('，这次没有记录名单')) })));
       }
-      if (r.note) card.append(el('p', { className: 'small muted', textContent: r.note })); return card;
-    }) : [el('div', { className: 'card empty' }, el('h2', { textContent: '还没有发送过' }), el('p', { className: 'muted', textContent: '定时发送、立即群发和频道转发都会记在这里。' }))]));
+      if (r.note) card.append(el('p', { className: 'small muted', textContent: tr(r.note) })); return card;
+    }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有发送过') }), el('p', { className: 'muted', textContent: $t('定时发送、立即群发和频道转发都会记在这里。') }))]));
     if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
   });
-  const stopLog = guard(async (r) => { if (r.status === 'sending' && !await ask('停止这次发送？', '已经发出的无法撤回，还没发的不会再收到。', '停止发送', true)) return; try { await b('sends/' + r.id + '/stop', 'POST'); toast('已停止'); } finally { await loadLogs(); } });
-  const GROUPS = { sent: '送达', blocked: '拉黑或移除', failed: '失败' };
-  const openWho = guard(async (r, tab) => { who = { r, list: await b('sends/' + r.id + '/results'), tab, page: 1 }; $('whoQ').value = ''; $('whoSub').textContent = bot.name + '，' + when(r.created_at) + '，' + origin(r); drawWho(); $('who').showModal(); $('whoClose').focus(); });
+  const stopLog = guard(async (r) => { if (r.status === 'sending' && !await ask($t('停止这次发送？'), $t('已经发出的无法撤回，还没发的不会再收到。'), $t('停止发送'), true)) return; try { await b('sends/' + r.id + '/stop', 'POST'); toast($t('已停止')); } finally { await loadLogs(); } });
+  const GROUPS = { sent: $t('送达'), blocked: $t('拉黑或移除'), failed: $t('失败') };
+  const openWho = guard(async (r, tab) => { who = { r, list: await b('sends/' + r.id + '/results'), tab, page: 1 }; $('whoQ').value = ''; $('whoSub').textContent = $t('{0}，{1}，{2}', bot.name, when(r.created_at), origin(r)); drawWho(); $('who').showModal(); $('whoClose').focus(); });
   function idLine(u) { const s = el('span', { className: 'sub' }); if (/^\w+$/.test(u.username)) s.append(el('a', { href: 'https://t.me/' + u.username, target: '_blank', rel: 'noopener', textContent: '@' + u.username })); s.append(el('span', { textContent: u.chat_id })); return s; }
   const matches = (u, q) => !q || u.chat_id.includes(q) || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
   const query = (id) => $(id).value.trim().toLowerCase().replace(/^@/, '');
@@ -549,10 +551,10 @@
     const q = query('whoQ'), rows = who.list.filter((u) => u.result === who.tab && matches(u, q)), size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
     who.page = Math.min(Math.max(1, who.page), pages); const from = (who.page - 1) * size;
     $('whoTabs').replaceChildren(...Object.entries(GROUPS).map(([k, t]) => { const x = el('button', { textContent: t + ' ' + who.list.filter((u) => u.result === k).length, onclick: () => { who.tab = k; who.page = 1; drawWho(); $('whoTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === who.tab); return x; }));
-    $('whoList').replaceChildren(...(rows.length ? rows.slice(from, from + size).map((u) => { const p = el('div', { className: 'person' }, el('div', {}, el('b', { textContent: u.name || '（暂无名字）' }), idLine(u))); if (u.reason) p.append(el('span', { className: 'small muted why', textContent: u.reason })); return p; }) : [el('p', { className: 'muted', style: 'padding:24px 0', textContent: q ? '没有符合的用户' : '这一项没有人' })]));
-    $('whoList').scrollTop = 0; $('whoInfo').textContent = '共 ' + rows.length + ' 位'; $('whoNo').textContent = who.page + ' / ' + pages; $('whoPrev').disabled = who.page <= 1; $('whoNext').disabled = who.page >= pages;
+    $('whoList').replaceChildren(...(rows.length ? rows.slice(from, from + size).map((u) => { const p = el('div', { className: 'person' }, el('div', {}, el('b', { textContent: u.name || $t('（暂无名字）') }), idLine(u))); if (u.reason) p.append(el('span', { className: 'small muted why', textContent: tr(u.reason) })); return p; }) : [el('p', { className: 'muted', style: 'padding:24px 0', textContent: q ? $t('没有符合的用户') : $t('这一项没有人') })]));
+    $('whoList').scrollTop = 0; $('whoInfo').textContent = $t('共 {0} 位', rows.length); $('whoNo').textContent = who.page + ' / ' + pages; $('whoPrev').disabled = who.page <= 1; $('whoNext').disabled = who.page >= pages;
   }
-  const whoCsv = () => saveCsv('send_' + who.r.id + '.csv', [['chat_id', 'name', 'username', 'result', 'reason'], ...who.list.map((u) => [u.chat_id, safe(u.name), u.username, GROUPS[u.result], safe(u.reason)])]);
+  const whoCsv = () => saveCsv('send_' + who.r.id + '.csv', [['chat_id', 'name', 'username', 'result', 'reason'], ...who.list.map((u) => [u.chat_id, safe(u.name), u.username, GROUPS[u.result], safe(tr(u.reason))])]);
 
   // ================= 用户 =================
   let userPage = 1, namesTimer;
@@ -560,25 +562,25 @@
     clearTimeout(namesTimer); const d = await b('users'), job = d.names; users = d.users; drawUsers();
     const n = (k) => users.filter((u) => u.state === k).length, todo = n('todo'), missing = n('missing'), gone = n('gone');
     $('namesRow').hidden = !job.running && !(todo + missing + gone); $('namesBtn').hidden = job.running;
-    $('namesInfo').textContent = job.running ? '正在读取名字：' + job.done + ' / ' + job.total + (job.waiting ? '（Telegram 限速，等待 ' + job.waiting + ' 秒后继续）' : '，会自动更新') : [todo && todo + ' 位还没读取', missing && missing + ' 位 Telegram 找不到', gone && gone + ' 位账号已注销'].filter(Boolean).join('，');
+    $('namesInfo').textContent = job.running ? $t('正在读取名字：{0} / {1}{2}', job.done, job.total, job.waiting ? $t('（Telegram 限速，等待 {0} 秒后继续）', job.waiting) : $t('，会自动更新')) : [todo && $t('{0} 位还没读取', todo), missing && $t('{0} 位 Telegram 找不到', missing), gone && $t('{0} 位账号已注销', gone)].filter(Boolean).join($t('，'));
     if (job.running && view === 'users') namesTimer = setTimeout(loadUsers, 5000);
   });
   function drawUsers() {
     if (!users) return; const q = query('q'), size = +$('pageSize').value, rows = users.filter((u) => matches(u, q)), pages = Math.max(1, Math.ceil(rows.length / size));
     userPage = Math.min(Math.max(1, userPage), pages); const from = (userPage - 1) * size, part = rows.slice(from, from + size);
-    $('userTitle').textContent = users.length + ' 位订阅用户'; $('thTime').textContent = '订阅时间（' + TZ_NAME + '）';
-    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? '没有符合的用户，换个名字或更短的数字试试。' : '还没有人订阅。用户向 bot 发送 /start 后会出现在这里。';
-    $('pager').hidden = !rows.length; $('pageInfo').textContent = '第 ' + (from + 1) + ' 到 ' + (from + part.length) + ' 位，共 ' + rows.length + ' 位' + (q ? '符合' : ''); $('pageNo').textContent = userPage + ' / ' + pages; $('prev').disabled = userPage <= 1; $('next').disabled = userPage >= pages;
-    $('userRows').replaceChildren(...part.map((u) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: u.name || { gone: '账号已注销', missing: 'Telegram 找不到此用户' }[u.state] || '等待读取名字' }), idLine(u)), el('td', { textContent: u.local }),
-      el('td', {}, label(el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u) }), '移除 ' + (u.name || u.chat_id))))));
+    $('userTitle').textContent = $t('{0} 位订阅用户', users.length); $('thTime').textContent = $t('订阅时间（{0}）', TZ_NAME);
+    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? $t('没有符合的用户，换个名字或更短的数字试试。') : $t('还没有人订阅。用户向 bot 发送 /start 后会出现在这里。');
+    $('pager').hidden = !rows.length; $('pageInfo').textContent = $t('第 {0} 到 {1} 位，共 {2} 位{3}', from + 1, from + part.length, rows.length, q ? $t('符合') : ''); $('pageNo').textContent = userPage + ' / ' + pages; $('prev').disabled = userPage <= 1; $('next').disabled = userPage >= pages;
+    $('userRows').replaceChildren(...part.map((u) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: u.name || { gone: $t('账号已注销'), missing: $t('Telegram 找不到此用户') }[u.state] || $t('等待读取名字') }), idLine(u)), el('td', { textContent: u.local }),
+      el('td', {}, label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => delUser(u) }), $t('移除 {0}', u.name || u.chat_id))))));
   }
   const turn = (n) => { userPage += n; drawUsers(); $('userTitle').scrollIntoView({ block: 'center' }); };
-  const delUser = guard(async (u) => { if (!await ask('移除「' + (u.name || u.chat_id) + '」？', '对方将不再收到「' + bot.name + '」的群发。他可以自己重新发送 /start 加回。', '移除用户', true)) return; await b('users/' + u.chat_id, 'DELETE'); toast('已移除'); await loadUsers(); });
+  const delUser = guard(async (u) => { if (!await ask($t('移除「{0}」？', u.name || u.chat_id), $t('对方将不再收到「{0}」的群发。他可以自己重新发送 /start 加回。', bot.name), $t('移除用户'), true)) return; await b('users/' + u.chat_id, 'DELETE'); toast($t('已移除')); await loadUsers(); });
   const exportUsers = () => users && saveCsv('subscribers_' + bot.id + '.csv', [['chat_id', 'created_at_utc', 'created_at_local', 'tz', 'name', 'username'], ...users.map((u) => [u.chat_id, u.created_at || '', u.local, TZ, safe(u.name), u.username])]);
   const importUsers = guard(async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return; const text = await f.text();
-    if (!await ask('把名单导入「' + bot.name + '」？', '只能导入原本就启动过这个 bot 的人；其他 bot 的订阅者收不到这个 bot 的消息。已经在名单里的会跳过。', '导入')) return;
-    const r = await b('users/import', 'POST', { text }); toast('新增 ' + r.added + ' 位，跳过 ' + r.skipped + ' 位'); await loadUsers();
+    if (!await ask($t('把名单导入「{0}」？', bot.name), $t('只能导入原本就启动过这个 bot 的人；其他 bot 的订阅者收不到这个 bot 的消息。已经在名单里的会跳过。'), $t('导入'))) return;
+    const r = await b('users/import', 'POST', { text }); toast($t('新增 {0} 位，跳过 {1} 位', r.added, r.skipped)); await loadUsers();
   });
   const refreshNames = guard(async () => { await b('names', 'POST'); await loadUsers(); });
 
@@ -587,7 +589,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('sidebar').classList.contains('open')) { toggleMenu(false); $('menuBtn').focus(); } });
   $('addBot').onclick = addBot; $('addAcc').onclick = addAcc; $('addSlot').onclick = () => editSlot(null); $('addChat').onclick = addChat; $('sendBtn').onclick = sendNow;
   $('draft').oninput = drawForm; $('saveBtn').onclick = saveMessage; $('cancelBtn').onclick = resetForm; $('clearImage').onclick = () => { setImage(null); drawForm(); };
-  $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast('图片超过 10MB'); e.target.value = ''; return; } setImage(f); drawForm(); };
+  $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } setImage(f); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
   $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
