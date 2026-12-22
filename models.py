@@ -97,6 +97,16 @@ class Schedule(Base):
     targets: Mapped[str]   = mapped_column(Text, default="[]")             # 群组和频道
 
 
+class Reply(Base):
+    """/start、/stop 的自动回复。没有这一行时，用 bots 表里的文字。"""
+    __tablename__ = "replies"
+    bot_id: Mapped[int]  = mapped_column(Integer, primary_key=True, autoincrement=False)
+    kind: Mapped[str]    = mapped_column(String(10), primary_key=True)     # start / stop / none
+    text: Mapped[str]    = mapped_column(Text, default="")
+    image: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    buttons: Mapped[str] = mapped_column(Text, default="[]")               # JSON：[[{"text","url"} 或 {"text","action"}]]
+
+
 class Send(Base):
     __tablename__ = "sends"
     id: Mapped[int]         = mapped_column(Integer, primary_key=True)

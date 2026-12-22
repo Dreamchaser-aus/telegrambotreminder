@@ -11,13 +11,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, List, Optional
 
 from sqlalchemy import delete, desc, func, select
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest, ChatMigrated, Conflict, Forbidden, InvalidToken, RetryAfter, TelegramError
-from telegram.ext import ApplicationBuilder, ChatMemberHandler, CommandHandler, MessageHandler, filters
+from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, filters
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, Message, Meta, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, Message, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -51,6 +51,12 @@ def render_text(src: str):
     return "".join(out) + clean(esc[last:]), "HTML"
 
 
+def keyboard(rows) -> Optional[InlineKeyboardMarkup]:
+    made = [[InlineKeyboardButton(b["text"], url=b["url"]) if b.get("url") else InlineKeyboardButton(b["text"], callback_data=b["action"])
+             for b in row] for row in rows]
+    return InlineKeyboardMarkup(made) if made else None
+
+
 def explain(e: Exception) -> str:
     text = str(e)
     return next((zh for en, zh in REASONS if en in text.lower()), text)[:200]
@@ -71,6 +77,7 @@ class BotRunner:
         self._lock = asyncio.Lock()         # 同一个 bot 一次只跑一个发送
         self._tasks = set()
         self._stops = set()
+        self._photo_ids = {}                # 自动回复的图片只上传一次
         self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
         self.names = {"running": False, "total": 0, "done": 0, "waiting": 0}
 
@@ -105,6 +112,7 @@ class BotRunner:
             app = ApplicationBuilder().token(token).build()
             for name in ("start", "stop", "test", "ce_ids", "ce_test"):
                 app.add_handler(CommandHandler(name, getattr(self, "cmd_" + name)))
+            app.add_handler(CallbackQueryHandler(self.on_button))
             app.add_handler(ChatMemberHandler(self.on_membership, ChatMemberHandler.MY_CHAT_MEMBER))
             app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST & ~filters.StatusUpdate.ALL, self.on_channel_post))
             app.add_handler(MessageHandler(filters.StatusUpdate.MIGRATE, self.on_migrated))
@@ -117,7 +125,7 @@ class BotRunner:
                     db.commit()
                 self.resume()
                 await app.updater.start_polling(
-                    allowed_updates=["message", "edited_message", "channel_post", "my_chat_member"], error_callback=self._poll_error)
+                    allowed_updates=["message", "edited_message", "channel_post", "my_chat_member", "callback_query"], error_callback=self._poll_error)
                 self.state, self.error = "running", ""
                 logger.info("✅ bot %s（@%s）已启动", self.id, app.bot.username)
                 self.spawn(self.fill_names())
@@ -202,9 +210,50 @@ class BotRunner:
             logger.warning("查询群管理员失败: %s", e)
             return False
 
-    def _texts(self) -> Bot:
+    def reply_content(self, kind: str) -> tuple:
+        """返回 (文字, 图片文件名, 按钮)。"""
         with SessionLocal() as db:
-            return db.get(Bot, self.id)
+            row = db.get(Reply, (self.id, kind))
+            if row:
+                return row.text, row.image, json.loads(row.buttons)
+            return getattr(db.get(Bot, self.id), kind + "_text"), None, []
+
+    async def reply(self, chat_id: int, kind: str):
+        text, image, rows = self.reply_content(kind)
+        text, mode = render_text(text)
+        path = os.path.join(config.MEDIA_DIR, image) if image else None
+        if path and not os.path.exists(path):
+            path = None
+        try:
+            if not path:
+                await self.bot.send_message(chat_id, text, parse_mode=mode, reply_markup=keyboard(rows))
+            elif image in self._photo_ids:
+                await self.bot.send_photo(chat_id, self._photo_ids[image], caption=text, parse_mode=mode, reply_markup=keyboard(rows))
+            else:
+                with open(path, "rb") as f:
+                    m = await self.bot.send_photo(chat_id, f, caption=text, parse_mode=mode, reply_markup=keyboard(rows))
+                if m.photo:
+                    self._photo_ids[image] = m.photo[-1].file_id
+        except BadRequest as e:     # 图片或按钮被 Telegram 拒绝：至少把文字发出去
+            logger.warning("bot %s 的 %s 回复改发纯文字: %s", self.id, kind, e)
+            self._photo_ids.pop(image, None)
+            await self.bot.send_message(chat_id, text, parse_mode=mode)
+
+    async def on_button(self, update: Update, _):
+        q = update.callback_query
+        chat = q.message.chat if q.message else None
+        if q.data != "subscribe" or not chat or chat.type != "private":
+            await q.answer()
+            return
+        with SessionLocal() as db:
+            known = db.get(Subscriber, (self.id, chat.id)) is not None
+        self.subscribe(chat)
+        try:
+            await q.answer("✅")
+        except TelegramError:       # 点得太久以前，Telegram 不再接受应答，不影响订阅
+            pass
+        if not known:               # 连续点几次也只回复一次
+            await self.reply(chat.id, "start")
 
     async def cmd_start(self, update: Update, _):
         if not await self._allowed(update):
@@ -213,7 +262,7 @@ class BotRunner:
             await update.effective_message.reply_text("✅ Group connected.")
             return
         self.subscribe(update.effective_chat)
-        await update.effective_message.reply_text(self._texts().start_text or "✅ Subscribed.")
+        await self.reply(update.effective_chat.id, "start")
 
     async def cmd_stop(self, update: Update, _):
         if not await self._allowed(update):
@@ -223,9 +272,7 @@ class BotRunner:
             self.detach(chat.id)
             await update.effective_message.reply_text("✅ This group will no longer receive messages.")
             return
-        t = self._texts()
-        ok = self.unsubscribe(chat.id)
-        await update.effective_message.reply_text((t.stop_text or "✅ Unsubscribed.") if ok else (t.none_text or "You are not subscribed."))
+        await self.reply(chat.id, "stop" if self.unsubscribe(chat.id) else "none")
 
     async def cmd_test(self, update: Update, _):
         if not await self._allowed(update):

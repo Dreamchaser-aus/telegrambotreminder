@@ -54,6 +54,8 @@
     .txt{ flex:1; min-width:0; } .body{ white-space:pre-wrap; overflow-wrap:anywhere; } .body.long{ max-height:154px; overflow:hidden; -webkit-mask:linear-gradient(#000 70%,transparent); mask:linear-gradient(#000 70%,transparent); } .more{ min-height:36px; padding:0; color:var(--brand); }
     .uses{ margin-top:10px; font-size:14px; color:var(--muted); } .uses b{ font:600 15px/1 var(--num); color:var(--brand); } .acts{ display:flex; gap:2px; align-self:flex-start; }
     #composer{ position:sticky; top:20px; } .chat{ background:#DCE6EE; border-radius:8px; padding:18px 14px; } .bubble{ max-width:310px; background:#fff; border-radius:12px 12px 12px 3px; overflow:hidden; } .bubble img{ display:block; width:100%; max-height:210px; object-fit:cover; } .bubble div{ padding:9px 13px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow-y:auto; }
+    .btnRow{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:14px; border:1px solid var(--line); border-radius:8px; } .btnRow > input:nth-of-type(2),.btnRow > .row{ grid-column:1/-1; }
+    .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#5F7F96; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #rpReset{ font-weight:600; }
     .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; } .pick input:focus-visible + span{ outline:3px solid #F0A400; outline-offset:2px; }
     /* 排程、频道 */
     .slot{ display:flex; align-items:center; gap:12px 24px; padding:16px 24px; } .slot + .slot{ border-top:1px solid var(--line); } .slot > b{ flex:none; width:86px; font:700 34px/1 var(--num); font-variant-numeric:tabular-nums; } .grow{ flex:1; min-width:0; overflow-wrap:anywhere; } .clip{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-weight:600; }
@@ -79,7 +81,7 @@
       .shell{ display:block; } #menuBtn{ display:inline-flex; flex:none; border-color:rgb(255 255 255/.6); background:transparent; color:#fff; padding:0 14px; } #menuBtn:hover{ background:rgb(255 255 255/.16); }
       #sidebar{ position:fixed; inset:0 auto 0 0; z-index:20; width:min(310px,86vw); height:auto; transform:translateX(-100%); visibility:hidden; transition:transform .2s,visibility .2s; } #sidebar.open{ transform:none; visibility:visible; } #shade.open{ display:block; position:fixed; inset:0; z-index:19; background:rgb(20 25 38/.55); }
       .top{ padding:14px 16px 0; } .topRow{ gap:12px; padding-bottom:14px; flex-wrap:wrap; } .top h1{ font-size:20px; } .top .face{ width:40px; height:40px; font-size:21px; } .topText p{ font-size:14px; } #sendBtn{ flex:1 1 100%; order:9; }
-      nav{ position:fixed; inset:auto 0 0; z-index:10; gap:2px; background:#fff; border-top:1px solid var(--line); padding:6px 8px calc(8px + env(safe-area-inset-bottom)); } nav a,nav a:hover{ flex:1; padding:11px 0; border-radius:8px; text-align:center; color:var(--ink); font-size:15px; background:transparent; } nav a[aria-current]{ background:var(--soft); color:var(--brand); }
+      nav{ position:fixed; inset:auto 0 0; z-index:10; gap:2px; background:#fff; border-top:1px solid var(--line); padding:6px 8px calc(8px + env(safe-area-inset-bottom)); } nav a,nav a:hover{ flex:1; padding:13px 0; border-radius:8px; text-align:center; color:var(--ink); font-size:13px; white-space:nowrap; background:transparent; } nav a[aria-current]{ background:var(--soft); color:var(--brand); }
       main{ padding:18px 16px 110px; } .panel{ gap:18px; } .pad,.chan,.log{ padding:18px 16px; } .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } #composer{ position:static; } h1{ font-size:21px; }
       .guide{ padding:14px 16px; } .gRow{ grid-template-columns:minmax(0,1fr); gap:0; } .gName{ min-height:44px; } .gRow > :empty{ display:none; } .axis span:nth-child(even):not(.nowTag){ display:none; }
       .botRow{ padding:16px; } .botRow > .row:last-child{ grid-column:1/-1; } .botRow > .last{ grid-column:1/-1; } .setup{ padding:18px 16px; } .setup ol{ grid-template-columns:minmax(0,1fr); gap:14px; }
@@ -165,6 +167,23 @@
       </div>
     </div>
 
+    <div class="panel" id="p-replies" hidden>
+      <div class="cols">
+        <section class="wide card pad stack" style="gap:18px">
+          <div class="tabs" id="rpTabs" role="group" aria-label="选择回复" style="margin:0"></div>
+          <p class="muted" id="rpNote"></p>
+          <div><div class="head"><label class="lab" for="rpText">文案</label><span class="small muted" id="rpCount"></span></div><textarea id="rpText" rows="6"></textarea></div>
+          <div class="row"><label class="pick"><input type="file" id="rpFile" accept="image/jpeg,image/png,image/webp"/><span class="btn" id="rpImgLabel">添加图片（可选）</span></label>
+            <button class="plain red" id="rpNoImg" hidden>移除图片</button><span class="small muted">JPG、PNG、WEBP，10MB 以内</span></div>
+          <fieldset><legend class="lab">按钮</legend><div class="stack" id="rpButtons"></div><button id="rpAdd" style="margin-top:10px">新增按钮</button></fieldset>
+          <p class="red" id="rpErr" role="alert" hidden></p>
+          <div class="row"><button class="primary" id="rpSave">保存</button><button class="plain" id="rpReset">还原</button><span class="small muted" id="rpState" role="status"></span></div>
+        </section>
+        <section class="side"><div class="lab" style="margin:0">用户会看到</div><div class="chat"><div class="bubble"><img id="rpPvImg" alt="图片预览" hidden/><div id="rpPvText"></div></div><div id="rpPvBtns"></div></div>
+          <p class="small muted">保存后，用自己的 Telegram 向这个 bot 发送指令，就能看到实际效果。</p></section>
+      </div>
+    </div>
+
     <div class="panel" id="p-logs" hidden>
       <p class="muted">最近 50 次。送达表示 Telegram 已收下，不代表对方看过。</p>
       <div class="stack" id="logList"></div>
@@ -201,11 +220,11 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=3"></script>
+<script src="/static/i18n.js?v=4"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
-  const PAGES = [['messages', $t('消息')], ['schedules', $t('排程')], ['chats', $t('频道群组')], ['logs', $t('记录')], ['users', $t('用户')]];
+  const PAGES = [['messages', $t('消息')], ['schedules', $t('排程')], ['chats', $t('频道群组')], ['replies', $t('自动回复')], ['logs', $t('记录')], ['users', $t('用户')]];
   const $ = (id) => document.getElementById(id);
   // 一律用 textContent 建立元素，避免把文案当成 HTML
   const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
@@ -331,14 +350,14 @@
   function tick() { drawNext(); if (view === 'overview') drawGuide($('guide'), me.bots, true); if (view === 'schedules' && bot) drawGuide($('guide1'), [bot], false); }
   const stateOf = (x) => ({ running: [$t('运行中'), 'go'], starting: [$t('启动中'), 'warn'], error: [$t('出错'), 'bad'], off: [$t('已停用'), ''] }[x.state]);
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
-  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), logs: () => loadLogs(), users: () => loadUsers() };
+  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => loadUsers() };
   async function route() {
     if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -360,7 +379,6 @@
     }) : [el('div', { className: 'empty' }, el('h2', { textContent: me.owner ? $t('先新增第一个 bot') : $t('还没有分配品牌给你') }), el('p', { className: 'muted', textContent: me.owner ? $t('准备好 BotFather 给的 token，点「新增 bot」填入。') : $t('请主管理员在「同事账号」里勾选你可以管理的品牌。') }))]));
   }
   const input = (type, value, ph) => el('input', { type, value: value || '', placeholder: ph || '', autocomplete: type === 'password' ? 'new-password' : 'off' });
-  const area = (value, rows) => el('textarea', { value, rows: rows || 3 });
   function swatches(current) {
     let v = current; const box = el('div', { className: 'swatches' }, ...me.colors.map(([c, zh]) => { const n = tr(zh); const i = el('input', { type: 'radio', name: 'color', checked: c === current, onchange: () => { v = c; } }); i.setAttribute('aria-label', n); const x = el('label', { title: n }, i); x.style.setProperty('--c', c); return x; }));
     return [() => v, el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('品牌颜色') }), box, el('p', { className: 'small muted', style: 'margin-top:6px', textContent: $t('进入这个品牌时，页面顶部会换成这个颜色，避免发错。') }))];
@@ -373,13 +391,13 @@
     });
   }
   const editBot = guard(async (x) => {
-    const d = await api('/api/bots/' + x.id), name = input('text', d.name), s = area(d.start_text), t = area(d.stop_text), n = area(d.none_text), [color, colorBox] = swatches(x.color), token = input('password', '', $t('不更换请留空'));
+    const name = input('text', x.name), [color, colorBox] = swatches(x.color), token = input('password', '', $t('不更换请留空'));
     const pic = el('div', { className: 'row' }), sync = el('button', { type: 'button', textContent: $t('从 Telegram 更新头像') }), hint = el('span', { className: 'small muted' });
     const show = (y) => { pic.replaceChildren(face(y), sync, hint); hint.textContent = y.avatar ? '' : $t('这个 bot 还没有头像，可以在 @BotFather 设置'); };
     sync.disabled = x.state !== 'running'; show(x);
     sync.onclick = async () => { sync.disabled = true; try { const r = await api('/api/bots/' + x.id + '/avatar', 'POST'); await loadMe(); if (view === 'overview') drawOverview(); show(me.bots.find((y) => y.id === x.id) || x); if (r.avatar) hint.textContent = $t('已更新'); } catch (e) { hint.textContent = e.message; } finally { sync.disabled = false; } };
-    form($t('设置「{0}」', x.name), '', [field($t('名称'), name), el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('头像') }), pic), colorBox, field($t('用户发送 /start 时回复'), s), field($t('用户发送 /stop 时回复'), t), field($t('没订阅的人发送 /stop 时回复'), n), field($t('更换 token'), token, $t('只有在 BotFather 重置过 token 时才需要'))], $t('保存'), async () => {
-      const body = { name: name.value, color: color(), start_text: s.value, stop_text: t.value, none_text: n.value }; if (token.value.trim()) body.token = token.value;
+    form($t('设置「{0}」', x.name), '', [field($t('名称'), name), el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('头像') }), pic), colorBox, field($t('更换 token'), token, $t('只有在 BotFather 重置过 token 时才需要'))], $t('保存'), async () => {
+      const body = { name: name.value, color: color() }; if (token.value.trim()) body.token = token.value;
       await api('/api/bots/' + x.id, 'PATCH', body); await loadOverview(); toast($t('已保存'));
     });
   });
@@ -417,12 +435,50 @@
     form($t('修改我的密码'), '', [field($t('目前的密码'), o), field($t('新密码'), n, $t('至少 10 个字符'))], $t('修改'), async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast($t('密码已修改，其他设备需要重新登录')); });
   }
 
+  // ================= 自动回复 =================
+  const KINDS = ['start', 'stop', 'none']; let saved = {}, drafts = {}, rpKind = 'start', rpBusy = false;
+  const RP = { start: [$t('发送 /start'), $t('有人发送 /start 订阅时，bot 会回复这段内容。')], stop: [$t('发送 /stop'), $t('订阅者发送 /stop 退订时，bot 会回复这段内容。')], none: [$t('还没订阅'), $t('没订阅的人发送 /stop 时，bot 会回复这段内容。可以放一个「订阅」按钮。')] };
+  // 编辑时按钮是一个列表，join 表示和上一个放同一排；保存时再组成一排一排
+  const toList = (rows) => rows.flatMap((r) => r.map((x, i) => ({ text: x.text, url: x.url || '', action: x.action || '', join: i > 0 })));
+  const toRows = (list) => { const rows = []; for (const x of list) { const y = x.action ? { text: x.text.trim(), action: x.action } : { text: x.text.trim(), url: x.url.trim() }; if (x.join && rows.length) rows[rows.length - 1].push(y); else rows.push([y]); } return rows; };
+  const fresh = (k) => ({ text: saved[k].text, image: saved[k].image, file: null, url: '', buttons: toList(saved[k].buttons) });
+  function rpChanged(k) { const s = saved[k], d = drafts[k]; return !!s && !!d && (d.text.trim() !== s.text || d.image !== s.image || !!d.file || JSON.stringify(toRows(d.buttons)) !== JSON.stringify(s.buttons)); }
+  const loadReplies = guard(async () => { if (!KINDS.some(rpChanged)) { saved = await b('replies'); for (const k of KINDS) drafts[k] = fresh(k); } drawReply(); });
+  function drawReply() {
+    const d = drafts[rpKind]; $('rpText').value = d.text; $('rpErr').hidden = true; $('rpNote').textContent = RP[rpKind][1];
+    $('rpButtons').replaceChildren(...d.buttons.map((x, i) => {
+      const text = input('text', x.text, $t('按钮文字')), link = input('text', x.url, $t('网址或 @用户名')), kind = el('select', {}, el('option', { value: '', textContent: $t('打开链接') }), el('option', { value: 'subscribe', textContent: $t('订阅这个 bot') }));
+      const n = i + 1; label(text, $t('按钮 {0} 的文字', n)); label(link, $t('按钮 {0} 的链接', n)); label(kind, $t('按钮 {0} 的作用', n)); text.maxLength = 64; link.inputMode = 'url'; kind.value = x.action; link.hidden = !!x.action;
+      text.oninput = () => { x.text = text.value; drawReplyState(); }; link.oninput = () => { x.url = link.value; drawReplyState(); }; kind.onchange = () => { x.action = kind.value; if (x.action && !x.text.trim()) x.text = 'Subscribe'; drawReply(); };
+      const row = el('div', { className: 'btnRow' }, text, kind, link, el('div', { className: 'row', style: 'justify-content:space-between' }, i ? check($t('和上一个放同一排'), x.join, (on) => { x.join = on; drawReplyState(); }) : el('span'), label(el('button', { type: 'button', className: 'plain red', textContent: $t('移除'), onclick: () => { d.buttons.splice(i, 1); if (d.buttons[0]) d.buttons[0].join = false; drawReply(); } }), $t('移除按钮 {0}', n))));
+      return row;
+    }));
+    drawReplyState();
+  }
+  function drawReplyState() {
+    const d = drafts[rpKind], text = shown(d.text), src = d.url || (d.image ? media(d.image) : ''), max = src ? 1024 : 4096, over = text.length > max, changed = rpChanged(rpKind);
+    $('rpTabs').replaceChildren(...KINDS.map((k) => { const x = el('button', { type: 'button', textContent: RP[k][0] + (rpChanged(k) ? ' •' : ''), onclick: () => { rpKind = k; drawReply(); $('rpTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === rpKind); if (rpChanged(k)) label(x, RP[k][0] + $t('，还没保存')); return x; }));
+    $('rpCount').textContent = text.length + ' / ' + max; $('rpCount').className = over ? 'small red' : 'small muted';
+    $('rpImgLabel').textContent = src ? $t('更换图片') : $t('添加图片（可选）'); $('rpNoImg').hidden = !src; $('rpAdd').hidden = d.buttons.length >= 10;
+    $('rpPvImg').hidden = !src; if (src) $('rpPvImg').src = src; else $('rpPvImg').removeAttribute('src');
+    $('rpPvText').textContent = text || $t('文案会显示在这里，换行也会保留。'); $('rpPvText').className = text ? '' : 'muted';
+    $('rpPvBtns').replaceChildren(...toRows(d.buttons).map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { textContent: x.text || $t('按钮文字') })))));
+    $('rpSave').disabled = rpBusy || !changed || over || !text; $('rpReset').hidden = !changed; $('rpState').textContent = rpBusy ? $t('正在保存…') : changed ? $t('还没保存') : $t('已经是最新的');
+  }
+  const saveReply = async () => {
+    const k = rpKind, d = drafts[k], owner = bot.id, fd = new FormData(); fd.append('text', d.text.trim()); fd.append('buttons', JSON.stringify(toRows(d.buttons))); fd.append('keep_image', !!d.image && !d.file); if (d.file) fd.append('file', d.file);
+    rpBusy = true; $('rpErr').hidden = true; drawReplyState();
+    try { const r = await api('/api/b/' + owner + '/replies/' + k, 'POST', fd); if (bot && bot.id === owner) { if (d.url) URL.revokeObjectURL(d.url); saved[k] = r; drafts[k] = fresh(k); } toast($t('已保存')); rpBusy = false; if (bot && bot.id === owner) drawReply(); }
+    catch (e) { rpBusy = false; if (bot && bot.id === owner) { drawReplyState(); $('rpErr').textContent = e.message; $('rpErr').hidden = false; } }
+  };
+  function rpImage(f) { const d = drafts[rpKind]; if (d.url) URL.revokeObjectURL(d.url); d.file = f; d.url = f ? URL.createObjectURL(f) : ''; if (!f) d.image = null; $('rpFile').value = ''; drawReplyState(); }
+
   // ================= 消息 =================
   let editing = null, imageFile = null, imageUrl = '', busy = false;
   // 自定义表情 <ce:ID> 发送后是一个表情，预览和计数都按表情算
   const shown = (s) => s.trim().replace(/[<＜]\s*ce\s*[:：]\s*\d+\s*[>＞]/gi, '🙂');
   const media = (n) => '/media/' + encodeURIComponent(n);
-  const dirty = () => !!bot && !!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '');
+  const dirty = () => !!bot && ((!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || KINDS.some(rpChanged));
   const loadMessages = guard(async () => { messages = await b('messages'); drawMessages(); drawSetup(); });
   function drawSetup() {
     const reach = subs > 0 || chats.length > 0, steps = [[reach, $t('连接频道或群组'), $t('把 bot 加进去，或让用户向它发送 /start。'), $t('去连接'), () => { location.hash = url(bot.id, 'chats'); }],
@@ -456,7 +512,7 @@
   function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
   function resetForm() { editing = null; $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
   async function startEdit(m) {
-    if (dirty() && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
+    if ($('draft').value.trim() && $('draft').value !== (editing ? editing.text : '') && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
     setImage(null); editing = m; $('draft').value = m.text; drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
   }
   const delMessage = guard(async (m) => { if (!await ask($t('删除这条消息？'), $t('「{0}」删除后无法恢复。', first(m.text)), $t('删除'), true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast($t('已删除')); await loadMessages(); });
@@ -617,6 +673,9 @@
   $('draft').oninput = drawForm; $('saveBtn').onclick = saveMessage; $('cancelBtn').onclick = resetForm; $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } setImage(f); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
+  $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
+  $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
+  $('rpAdd').onclick = () => { drafts[rpKind].buttons.push({ text: '', url: '', action: '', join: false }); drawReply(); const l = $('rpButtons').lastChild; if (l) l.querySelector('input').focus(); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
   $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
   window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
