@@ -1,23 +1,25 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="sys">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>登录，Telegram 群发后台</title>
-  <link rel="stylesheet" href="/static/base.css"/>
+  <title>登录 | TraxSend</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png"/>
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
+  <link rel="stylesheet" href="/static/base.css?v=2"/>
   <style>
     body{ min-height:100vh; display:grid; place-items:center; padding:24px; }
     svg{ position:fixed; inset:0; width:100%; height:100%; }
-    form{ position:relative; width:100%; max-width:400px; background:#fff; border:1px solid var(--line); border-top:6px solid var(--ink); border-radius:14px; padding:32px; box-shadow:0 0 0 20px var(--ground); }
-    h1{ font-size:26px; } label{ margin-top:18px; } button{ width:100%; min-height:50px; margin-top:24px; }
+    form{ position:relative; width:100%; max-width:400px; background:#fff; border:1px solid var(--line); border-top:6px solid #0062FE; border-radius:14px; padding:32px; box-shadow:0 0 0 20px var(--ground); }
+    h1 img{ display:block; } label{ margin-top:18px; } button{ width:100%; min-height:50px; margin-top:24px; }
     .err{ margin-top:14px; padding:10px 14px; border-radius:8px; background:#FBE0DC; color:#8E1A11; } .err:empty{ display:none; }
   </style>
 </head>
 <body>
   <svg aria-hidden="true" viewBox="0 0 1360 900" preserveAspectRatio="xMidYMid slice"><path d="M0 186H1360" stroke="#DCE0E6"/><path d="M0 316H1360" stroke="#DCE0E6"/><path d="M0 446H1360" stroke="#DCE0E6"/><path d="M0 576H1360" stroke="#DCE0E6"/><path d="M0 706H1360" stroke="#DCE0E6"/><path d="M0 836H1360" stroke="#DCE0E6"/><rect x="220" y="116" width="13" height="44" rx="4" fill="#0B7268"/><rect x="300" y="116" width="13" height="44" rx="4" fill="#0B7268"/><rect x="140" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="220" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="300" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="1260" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="60" y="376" width="13" height="44" rx="4" fill="#7A3FB5"/><rect x="1260" y="376" width="13" height="44" rx="4" fill="#7A3FB5"/><rect x="1180" y="506" width="13" height="44" rx="4" fill="#8C5A00"/><rect x="1260" y="506" width="13" height="44" rx="4" fill="#8C5A00"/><rect x="140" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1100" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1180" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1260" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="60" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="300" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="940" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="1020" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="1260" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/></svg>
   <form method="post" action="/login">
-    <h1>Telegram 群发后台</h1>
-    <p class="muted">登录后管理你负责的品牌</p>
+    <h1><img src="/static/traxsend-logo.png" alt="TraxSend" width="225" height="56"/></h1>
+    <p class="muted" style="margin-top:14px">登录后管理你负责的品牌</p>
     <div class="err" role="alert">%ERR%</div>
     <label class="lab" for="u">用户名</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required/>
     <label class="lab" for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required/>
