@@ -11,14 +11,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, List, Optional
 
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import delete, desc, func, select, update
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest, ChatMigrated, Conflict, Forbidden, InvalidToken, RetryAfter, TelegramError
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, filters
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -92,6 +92,8 @@ class BotRunner:
         self._stops = set()
         self._photo_ids = {}                # 自动回复的图片只上传一次
         self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
+        self.checking = {"running": False, "chat": "", "total": 0, "done": 0, "inside": 0, "waiting": 0, "error": ""}
+        self._facts = {}                    # 频道人数等，缓存一分钟
         self.names = {"running": False, "total": 0, "done": 0, "waiting": 0}
 
     @property
@@ -127,6 +129,8 @@ class BotRunner:
                 app.add_handler(CommandHandler(name, getattr(self, "cmd_" + name)))
             app.add_handler(CallbackQueryHandler(self.on_button))
             app.add_handler(ChatMemberHandler(self.on_membership, ChatMemberHandler.MY_CHAT_MEMBER))
+            app.add_handler(ChatMemberHandler(self.on_member, ChatMemberHandler.CHAT_MEMBER))
+            app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS | filters.StatusUpdate.LEFT_CHAT_MEMBER, self.on_member_message))
             app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST & ~filters.StatusUpdate.ALL, self.on_channel_post))
             app.add_handler(MessageHandler(filters.StatusUpdate.MIGRATE, self.on_migrated))
             try:
@@ -138,7 +142,7 @@ class BotRunner:
                     db.commit()
                 self.resume()
                 await app.updater.start_polling(
-                    allowed_updates=["message", "edited_message", "channel_post", "my_chat_member", "callback_query"], error_callback=self._poll_error)
+                    allowed_updates=["message", "edited_message", "channel_post", "my_chat_member", "chat_member", "callback_query"], error_callback=self._poll_error)
                 self.state, self.error = "running", ""
                 logger.info("✅ bot %s（@%s）已启动", self.id, app.bot.username)
                 self.spawn(self.fill_names())
@@ -375,6 +379,7 @@ class BotRunner:
             self._retarget(db, lambda ids: [x for x in ids if x != chat_id])
             if forget:
                 db.execute(delete(Chat).where(Chat.bot_id == self.id, Chat.chat_id == chat_id))
+                db.execute(delete(Member).where(Member.bot_id == self.id, Member.chat_id == chat_id))
             db.commit()
 
     def migrate(self, old: int, new: int):
@@ -385,8 +390,112 @@ class BotRunner:
                 if not db.get(Chat, (self.id, new)):
                     db.add(Chat(bot_id=self.id, chat_id=new, kind=row.kind, title=row.title))
                 db.delete(row)
+                if not db.scalar(select(Member.user_id).where(Member.bot_id == self.id, Member.chat_id == new).limit(1)):
+                    db.execute(update(Member).where(Member.bot_id == self.id, Member.chat_id == old).values(chat_id=new))
             self._retarget(db, lambda ids: sorted({new if x == old else x for x in ids}) if old in ids else ids)
             db.commit()
+
+    # ---------- 成员 ----------
+    def note_member(self, chat_id: int, user_id: int, name: str, username: str, inside: bool, event=None):
+        """event 是加入或离开的时间；主动检查时没有时间，只更新在不在。"""
+        with SessionLocal() as db:
+            row = db.get(Member, (self.id, chat_id, user_id))
+            if not row:
+                if not inside and event is None:
+                    return              # 没加入过的人不必记
+                row = Member(bot_id=self.id, chat_id=chat_id, user_id=user_id, inside=not inside)
+                db.add(row)
+            if name:
+                row.name, row.username = name[:255], (username or "")[:64]
+            if inside and not row.inside:
+                row.joined_at, row.left_at = event, None
+            elif not inside and row.inside:
+                row.left_at = event or now()
+            row.inside, row.seen_at = inside, now()
+            db.commit()
+
+    async def on_member(self, upd: Update, _):
+        c = upd.chat_member
+        user, new = c.new_chat_member.user, c.new_chat_member
+        if user.is_bot:
+            return
+        inside = new.status in ("creator", "administrator", "member") or (new.status == "restricted" and new.is_member)
+        self.see_chat(c.chat)
+        self.note_member(c.chat.id, user.id, user.full_name, user.username, inside, c.date)
+
+    async def on_member_message(self, upd: Update, _):
+        """bot 不是管理员的群组收不到 chat_member，靠「xx 加入了群组」这类消息补上。"""
+        m = upd.effective_message
+        for u in m.new_chat_members or ():
+            if not u.is_bot:
+                self.note_member(m.chat.id, u.id, u.full_name, u.username, True, m.date)
+        if m.left_chat_member and not m.left_chat_member.is_bot:
+            u = m.left_chat_member
+            self.note_member(m.chat.id, u.id, u.full_name, u.username, False, m.date)
+
+    async def is_inside(self, chat_id: int, user_id: int) -> bool:
+        try:
+            r = await self.bot.do_api_request("getChatMember", api_kwargs={"chat_id": chat_id, "user_id": user_id})
+        except BadRequest as e:
+            text = e.message.lower()
+            if "user not found" in text or "participant_id_invalid" in text or "user_id_invalid" in text:
+                return False
+            raise
+        inside = r["status"] in ("creator", "administrator", "member") or (r["status"] == "restricted" and bool(r.get("is_member")))
+        u = r.get("user") or {}
+        self.note_member(chat_id, user_id, " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x), u.get("username") or "", inside)
+        return inside
+
+    async def chat_facts(self, chat_id: int) -> dict:
+        """总人数，以及 bot 是不是管理员（不是的话记录会不完整）。"""
+        old = self._facts.get(chat_id)
+        if old and time.time() - old[0] < 60:
+            return old[1]
+        out = {"count": None, "admin": None}
+        try:
+            out["count"] = await self.bot.get_chat_member_count(chat_id)
+            me = await self.bot.do_api_request("getChatMember", api_kwargs={"chat_id": chat_id, "user_id": self.bot.id})
+            out["admin"] = me["status"] in ("creator", "administrator")
+        except TelegramError as e:
+            logger.warning("读取 %s 的人数失败: %s", chat_id, e)
+        self._facts[chat_id] = (time.time(), out)
+        return out
+
+    async def check_all(self, chat_id: int):
+        """逐个检查订阅者在不在这个频道或群组。"""
+        job = self.checking
+        job.update(running=True, chat=str(chat_id), total=0, done=0, inside=0, waiting=0, error="")
+        try:
+            with SessionLocal() as db:
+                ids = list(db.scalars(select(Subscriber.chat_id).where(Subscriber.bot_id == self.id).order_by(desc(Subscriber.created_at))))
+            job["total"] = len(ids)
+            misses = 0
+            for uid in ids:
+                for _ in range(3):
+                    try:
+                        job["inside"] += await self.is_inside(chat_id, uid)
+                        misses = 0
+                    except RetryAfter as e:
+                        job["waiting"] = int(e.retry_after) + 1
+                        await asyncio.sleep(job["waiting"])
+                        job["waiting"] = 0
+                        continue
+                    except (BadRequest, Forbidden) as e:
+                        logger.warning("检查 %s 失败: %s", uid, e)
+                        misses += 1
+                        if misses >= 5:         # 连续失败是权限问题，不是个别用户
+                            job["error"] = "检查不了，请确认 bot 是这里的管理员"
+                            return
+                    except TelegramError as e:
+                        logger.warning("检查 %s 失败: %s", uid, e)
+                    break
+                job["done"] += 1
+                await asyncio.sleep(0.05)
+        except Exception:
+            logger.exception("检查成员出错")
+            job["error"] = "检查中断，请重试"
+        finally:
+            job.update(running=False, waiting=0)
 
     # ---------- 发送记录 ----------
     def create(self, **fields) -> int:

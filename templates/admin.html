@@ -56,6 +56,7 @@
     #composer{ position:sticky; top:20px; } .chat{ background:#DCE6EE; border-radius:8px; padding:18px 14px; } .bubble{ max-width:310px; background:#fff; border-radius:12px 12px 12px 3px; overflow:hidden; } .bubble img{ display:block; width:100%; max-height:210px; object-fit:cover; } .bubble div{ padding:9px 13px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow-y:auto; }
     .kbd{ display:flex; flex-direction:column; gap:6px; } .kRow{ display:flex; gap:6px; } .kBtn{ flex:1; min-width:0; min-height:44px; padding:0 8px; border:1px solid var(--edge); border-radius:7px; font-size:15px; } .kBtn > span{ overflow:hidden; text-overflow:ellipsis; } .kBtn[aria-pressed=true]{ border-color:var(--act); box-shadow:0 0 0 1px var(--act); background:var(--soft); } .kBtn.over{ box-shadow:-4px 0 0 var(--act); } .kPlus{ flex:0 0 44px; padding:0; border-style:dashed; color:var(--muted); font-size:20px; font-weight:400; } .kPlus.over{ background:var(--soft); border-color:var(--act); } .kNew{ width:100%; border-style:dashed; font-weight:400; }
     .kEdit{ margin-top:12px; padding:14px; border-radius:8px; background:var(--ground); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; } .kEdit > .full{ grid-column:1/-1; } .kEdit .lab{ font-size:14px; margin-bottom:4px; } .kEdit .head{ flex-wrap:wrap; align-items:flex-end; gap:8px; } .kEdit .head > div:first-child{ flex:none; } .moves{ display:grid; grid-template-columns:repeat(4,44px); gap:6px; } .moves button{ padding:0; } .moves svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .seg{ margin:0; max-width:420px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:4px; } .figs{ display:flex; flex-wrap:wrap; gap:16px 40px; } .whereRow{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #EBEDF1; } .whereRow > span:first-child{ min-width:0; overflow-wrap:anywhere; } td .rowActs{ display:inline-flex; flex-wrap:wrap; justify-content:flex-end; }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
@@ -194,6 +195,8 @@
     </div>
 
     <div class="panel" id="p-users" hidden>
+      <div class="tabs seg" role="group" aria-label="选择名单"><button id="segSubs" aria-pressed="true">订阅者名单</button><button id="segMem" aria-pressed="false">频道群组成员</button></div>
+      <div class="panel" id="subsView">
       <div class="row" style="align-items:flex-end;gap:16px 24px">
         <div style="flex:1 1 260px"><h2 id="userTitle">订阅用户</h2><p class="muted">向这个 bot 发送过 /start 的人。</p>
           <div class="row" id="namesRow" hidden><span class="small" id="namesInfo" role="status"></span><button id="namesBtn">重新读取名字</button></div></div>
@@ -205,6 +208,21 @@
       <div class="pager" id="pager"><span class="muted" id="pageInfo" role="status"></span>
         <label class="row" style="gap:8px">每页 <select id="pageSize"><option>20</option><option selected>50</option><option>100</option></select></label>
         <div class="row" style="flex-wrap:nowrap"><button id="prev">上一页</button><span id="pageNo" style="white-space:nowrap"></span><button id="next">下一页</button></div></div>
+      </div>
+      <div class="panel" id="memView" hidden>
+        <form class="card pad row" id="findForm" style="align-items:flex-end;gap:12px"><div style="flex:1 1 240px"><label class="lab" for="findId">查一个人有没有加入</label><input type="text" id="findId" placeholder="Chat ID 或见过的 @用户名" autocomplete="off"/></div><button class="primary">检查</button></form>
+        <div class="card empty" id="memNone" hidden><h2>还没有频道或群组</h2><p class="muted">先到「频道群组」页连接，才能记录成员。</p></div>
+        <div class="panel" id="memBody">
+          <div class="row" style="align-items:flex-end;gap:16px 24px"><div style="flex:1 1 260px"><label class="lab" for="memChat">频道或群组</label><select id="memChat"></select></div><button id="checkAll">检查全部订阅者</button></div>
+          <p class="warnbar" id="memWarn" style="margin:0" hidden></p>
+          <p class="small" id="memJob" role="status" hidden></p>
+          <div class="figs"><div><div class="fig" id="fCount"></div><small>总人数</small></div><div><div class="fig" id="fIn"></div><small>今天加入</small></div><div><div class="fig" id="fOut"></div><small>今天离开</small></div><div><div class="fig" id="fSub"></div><small>已加入的订阅者</small></div></div>
+          <div class="row" style="align-items:flex-end;gap:12px 24px"><div style="flex:1 1 220px"><label class="lab" for="memQ">在记录里查找</label><input type="search" id="memQ" placeholder="名字、@用户名或 Chat ID"/></div><div><label class="lab" for="memShow">显示</label><select id="memShow"><option value="all">全部记录</option><option value="in">还在里面</option><option value="out">已离开</option><option value="unsub">已加入，但没订阅 bot</option></select></div><button id="memCsv">导出 CSV</button></div>
+          <div class="card scroll"><table><thead><tr><th scope="col">用户</th><th scope="col">状态</th><th scope="col">订阅 bot</th></tr></thead><tbody id="memRows"></tbody></table><p class="empty muted" id="memEmpty" hidden></p></div>
+          <div class="pager" id="memPager"><span class="muted" id="memInfo" role="status"></span><div class="row" style="flex-wrap:nowrap"><button id="memPrev">上一页</button><span id="memNo" style="white-space:nowrap"></span><button id="memNext">下一页</button></div></div>
+          <p class="small muted">Telegram 不提供旧成员名单，所以这里只有开始记录之后加入或离开的人，以及检查过的人。</p>
+        </div>
+      </div>
     </div>
   </main>
   </div>
@@ -214,6 +232,7 @@
     <div class="btns"><button id="dlgNo">取消</button><button class="primary" id="dlgYes"></button></div></dialog>
   <dialog id="form" aria-labelledby="formHead"><h2 id="formHead" style="margin:0"></h2><p class="muted" id="formIntro"></p><div id="formFields"></div><p class="red" id="formErr" role="alert" style="margin-top:12px" hidden></p>
     <div class="btns"><button id="formNo">取消</button><button class="primary" id="formYes"></button></div></dialog>
+  <dialog id="where" aria-labelledby="whereTitle"><h2 id="whereTitle"></h2><div id="whereList"></div><div class="btns"><button id="whereClose">关闭</button></div></dialog>
   <dialog id="emo" aria-labelledby="emoTitle">
     <div class="head"><h2 id="emoTitle" style="margin:0">Premium emoji</h2><button id="emoClose">关闭</button></div>
     <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道里会显示成普通 emoji。</p>
@@ -231,7 +250,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=6"></script>
+<script src="/static/i18n.js?v=7"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -361,14 +380,14 @@
   function tick() { drawNext(); if (view === 'overview') drawGuide($('guide'), me.bots, true); if (view === 'schedules' && bot) drawGuide($('guide1'), [bot], false); }
   const stateOf = (x) => ({ running: [$t('运行中'), 'go'], starting: [$t('启动中'), 'warn'], error: [$t('出错'), 'bad'], off: [$t('已停用'), ''] }[x.state]);
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
-  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => loadUsers() };
+  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
   async function route() {
-    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close();
+    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(memTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close(); if ($('where').open) $('where').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; packs = []; alts = {}; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -722,7 +741,7 @@
     const n = (k) => users.filter((u) => u.state === k).length, todo = n('todo'), missing = n('missing'), gone = n('gone');
     $('namesRow').hidden = !job.running && !(todo + missing + gone); $('namesBtn').hidden = job.running;
     $('namesInfo').textContent = job.running ? $t('正在读取名字：{0} / {1}{2}', job.done, job.total, job.waiting ? $t('（Telegram 限速，等待 {0} 秒后继续）', job.waiting) : $t('，会自动更新')) : [todo && $t('{0} 位还没读取', todo), missing && $t('{0} 位 Telegram 找不到', missing), gone && $t('{0} 位账号已注销', gone)].filter(Boolean).join($t('，'));
-    if (job.running && view === 'users') namesTimer = setTimeout(loadUsers, 5000);
+    if (job.running && view === 'users' && seg === 'subs') namesTimer = setTimeout(loadUsers, 5000);
   });
   function drawUsers() {
     if (!users) return; const q = query('q'), size = +$('pageSize').value, rows = users.filter((u) => matches(u, q)), pages = Math.max(1, Math.ceil(rows.length / size));
@@ -731,7 +750,7 @@
     $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? $t('没有符合的用户，换个名字或更短的数字试试。') : $t('还没有人订阅。用户向 bot 发送 /start 后会出现在这里。');
     $('pager').hidden = !rows.length; $('pageInfo').textContent = $t('第 {0} 到 {1} 位，共 {2} 位{3}', from + 1, from + part.length, rows.length, q ? $t('符合') : ''); $('pageNo').textContent = userPage + ' / ' + pages; $('prev').disabled = userPage <= 1; $('next').disabled = userPage >= pages;
     $('userRows').replaceChildren(...part.map((u) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: u.name || { gone: $t('账号已注销'), missing: $t('Telegram 找不到此用户') }[u.state] || $t('等待读取名字') }), idLine(u)), el('td', { textContent: u.local }),
-      el('td', {}, label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => delUser(u) }), $t('移除 {0}', u.name || u.chat_id))))));
+      el('td', {}, el('span', { className: 'rowActs' }, label(el('button', { className: 'plain', textContent: $t('查加入'), onclick: () => findOne(u.chat_id, u.name) }), $t('查 {0} 有没有加入', u.name || u.chat_id)), label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => delUser(u) }), $t('移除 {0}', u.name || u.chat_id)))))));
   }
   const turn = (n) => { userPage += n; drawUsers(); $('userTitle').scrollIntoView({ block: 'center' }); };
   const delUser = guard(async (u) => { if (!await ask($t('移除「{0}」？', u.name || u.chat_id), $t('对方将不再收到「{0}」的群发。他可以自己重新发送 /start 加回。', bot.name), $t('移除用户'), true)) return; await b('users/' + u.chat_id, 'DELETE'); toast($t('已移除')); await loadUsers(); });
@@ -743,7 +762,40 @@
   });
   const refreshNames = guard(async () => { await b('names', 'POST'); await loadUsers(); });
 
+  // ================= 频道群组成员 =================
+  let seg = 'subs', mem = null, memPage = 1, memTimer;
+  function showSeg(x) { seg = x; clearTimeout(memTimer); clearTimeout(namesTimer); $('subsView').hidden = x !== 'subs'; $('memView').hidden = x !== 'mem'; $('segSubs').setAttribute('aria-pressed', x === 'subs'); $('segMem').setAttribute('aria-pressed', x === 'mem'); return x === 'subs' ? loadUsers() : loadMembers(); }
+  const loadMembers = guard(async (chat) => {
+    clearTimeout(memTimer); const want = typeof chat === 'string' ? chat : mem && mem.chat; mem = await b('members' + (want ? '?chat=' + encodeURIComponent(want) : '')); drawMembers();
+    if (mem.job.running && view === 'users' && seg === 'mem') memTimer = setTimeout(loadMembers, 3000);
+  });
+  function memList() { const q = query('memQ'), show = $('memShow').value; return mem.rows.filter((u) => matches(u, q) && (show === 'all' || (show === 'in' && u.inside) || (show === 'out' && !u.inside) || (show === 'unsub' && u.inside && !u.subscribed))); }
+  function drawMembers() {
+    if (!mem) return; $('memNone').hidden = !!mem.chat; $('memBody').hidden = !mem.chat; $('findForm').hidden = !mem.chat; if (!mem.chat) return;
+    $('memChat').replaceChildren(...mem.chats.map((c) => el('option', { value: c.id, textContent: c.kind === 'channel' ? $t('频道：{0}', c.title) : $t('群组：{0}', c.title) }))); $('memChat').value = mem.chat;
+    const job = mem.job, here = job.chat === mem.chat; $('memWarn').hidden = mem.facts.admin !== false; $('memWarn').textContent = $t('bot 不是这里的管理员，加入和离开的记录会不完整，也可能查不到别人。请在 Telegram 把 bot 设为管理员。');
+    $('checkAll').disabled = job.running; $('memJob').hidden = !(job.running || (here && (job.total || job.error)));
+    $('memJob').className = job.error && !job.running ? 'small red' : 'small'; $('memJob').textContent = job.running ? (here ? $t('正在检查：{0} / {1}，{2} 位已加入', job.done, job.total, job.inside) : $t('正在检查另一个频道或群组')) : job.error ? tr(job.error) : $t('检查完成：{0} 位订阅者里有 {1} 位已加入', job.total, job.inside);
+    $('fCount').textContent = mem.facts.count ?? '?'; $('fIn').textContent = mem.joined; $('fOut').textContent = mem.left; $('fSub').textContent = mem.rows.filter((u) => u.inside && u.subscribed).length;
+    const rows = memList(), size = 50, pages = Math.max(1, Math.ceil(rows.length / size)); memPage = Math.min(Math.max(1, memPage), pages); const from = (memPage - 1) * size;
+    $('memRows').replaceChildren(...rows.slice(from, from + size).map((u) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: u.name || $t('（暂无名字）') }), idLine(u)),
+      el('td', {}, tag(u.inside ? $t('已加入') : $t('已离开'), u.inside ? 'go' : ''), el('div', { className: 'small muted', textContent: u.inside ? (u.joined || $t('检查时已在里面')) : u.left })), el('td', { textContent: u.subscribed ? $t('有') : $t('没有') }))));
+    $('memEmpty').hidden = !!rows.length; $('memEmpty').textContent = mem.rows.length ? $t('没有符合的用户') : $t('还没有记录。有人加入或离开后会出现在这里，也可以先检查全部订阅者。');
+    $('memPager').hidden = rows.length <= size; $('memInfo').textContent = $t('共 {0} 位', rows.length); $('memNo').textContent = memPage + ' / ' + pages; $('memPrev').disabled = memPage <= 1; $('memNext').disabled = memPage >= pages;
+  }
+  const findOne = guard(async (user, name) => {
+    const r = await b('members/check', 'POST', { user }), S = { in: [$t('已加入'), 'go'], out: [$t('没有加入'), 'bad'], unknown: [$t('查不到'), 'warn'] };
+    $('whereTitle').textContent = name || r.user; $('whereList').replaceChildren(...(r.chats.length ? r.chats.map((c) => el('div', { className: 'whereRow' }, el('span', { textContent: c.kind === 'channel' ? $t('频道：{0}', c.title) : $t('群组：{0}', c.title) }), tag(...S[c.state]))) : [el('p', { className: 'muted', textContent: $t('先到「频道群组」页连接，才能记录成员。') })]));
+    if (r.chats.some((c) => c.state === 'unknown')) $('whereList').append(el('p', { className: 'small muted', style: 'margin-top:12px', textContent: $t('「查不到」通常是因为 bot 不是那里的管理员。') }));
+    $('where').showModal(); if (seg === 'mem') loadMembers();
+  });
+  const checkAll = guard(async () => { if (!await ask($t('检查全部订阅者？'), $t('会逐个查 {0} 位订阅者有没有加入，不会发送任何消息。可能需要几分钟。', bot.users), $t('开始检查'))) return; await b('members/check', 'POST', { chat: mem.chat }); await loadMembers(); });
+  const memCsv = () => mem && saveCsv('members_' + bot.id + '.csv', [['user_id', 'name', 'username', 'in_chat', 'joined_at', 'left_at', 'subscribed'], ...memList().map((u) => [u.chat_id, safe(u.name), u.username, u.inside ? 'yes' : 'no', u.joined, u.left, u.subscribed ? 'yes' : 'no'])]);
+
   // ================= 绑定 =================
+  $('segSubs').onclick = () => showSeg('subs'); $('segMem').onclick = () => showSeg('mem'); $('memChat').onchange = (e) => { memPage = 1; loadMembers(e.target.value); }; $('memQ').oninput = $('memShow').onchange = () => { memPage = 1; drawMembers(); };
+  $('memPrev').onclick = () => { memPage--; drawMembers(); }; $('memNext').onclick = () => { memPage++; drawMembers(); }; $('checkAll').onclick = checkAll; $('memCsv').onclick = memCsv; $('whereClose').onclick = () => $('where').close();
+  $('findForm').onsubmit = (e) => { e.preventDefault(); const v = $('findId').value.trim(); if (v) findOne(v); else $('findId').focus(); };
   $('menuBtn').onclick = () => toggleMenu(true); $('sideClose').onclick = $('shade').onclick = () => { toggleMenu(false); $('menuBtn').focus(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('sidebar').classList.contains('open')) { toggleMenu(false); $('menuBtn').focus(); } });
   $('addBot').onclick = addBot; $('addAcc').onclick = addAcc; $('addSlot').onclick = () => editSlot(null); $('addChat').onclick = addChat; $('sendBtn').onclick = sendNow;
