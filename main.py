@@ -27,7 +27,7 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, Message, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, Message, Meta, Schedule, Send, SendResult, Subscriber, now, utc
 from runner import BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -39,6 +39,10 @@ DELAY = int(os.getenv("FORWARD_DELAY", "60"))             # 频道发帖后等�
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE = 10 * 1024 * 1024
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# 品牌颜色：白字都看得清，也避开表示错误的红色
+COLORS = (("#0B7268", "青绿"), ("#2459C9", "蓝色"), ("#7A3FB5", "紫色"), ("#8C5A00", "金褐"), ("#B0266F", "桃红"),
+          ("#3B7A1E", "草绿"), ("#33477A", "藏青"), ("#0E6C8C", "湖蓝"))
 
 runners: Dict[int, BotRunner] = {}
 scheduler = AsyncIOScheduler(timezone=TZ, job_defaults={"misfire_grace_time": 300, "coalesce": True})
@@ -88,6 +92,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Telegram 群发后台", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=security.SECRET_KEY, session_cookie="admin_session", same_site="lax")
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 app.mount("/media", StaticFiles(directory=config.MEDIA_DIR), name="media")
 
 
@@ -205,14 +210,16 @@ def api_me(me: Me = Depends(need_login)):
     with SessionLocal() as db:
         rows = [b for b in db.scalars(select(Bot).order_by(Bot.id)) if me.can(b.id)]
         count = dict(db.execute(select(Subscriber.bot_id, func.count()).group_by(Subscriber.bot_id)).all())
-        plans = dict(db.execute(select(Schedule.bot_id, func.count()).group_by(Schedule.bot_id)).all())
+        plans, colors = {}, {m.key: m.value for m in db.scalars(select(Meta).where(Meta.key.like("color:%")))}
+        for s in db.scalars(select(Schedule)):
+            plans.setdefault(s.bot_id, []).append({"hour": s.hour, "minute": s.minute})
         out = []
         for b in rows:
             last = db.scalar(select(Send).where(Send.bot_id == b.id, Send.total > 0).order_by(desc(Send.id)).limit(1))
             out.append({"id": b.id, "name": b.name, "username": b.username, "enabled": b.enabled, **runners[b.id].status(),
-                        "users": count.get(b.id, 0), "schedules": plans.get(b.id, 0),
-                        "last": last and {"at": iso(last.created_at), "sent": last.sent, "total": last.total, "blocked": last.blocked}})
-    return {"name": me.name, "owner": me.owner, "bots": out, "can_add": not security.SECRET_IS_TEMP}
+                        "users": count.get(b.id, 0), "plan": plans.get(b.id, []), "color": colors.get(f"color:{b.id}", COLORS[(b.id - 1) % len(COLORS)][0]),
+                        "last": last and {"at": iso(last.created_at), "sent": last.sent, "total": last.total, "blocked": last.blocked, "failed": last.failed}})
+    return {"name": me.name, "owner": me.owner, "bots": out, "colors": COLORS, "can_add": not security.SECRET_IS_TEMP}
 
 
 def check_new_password(pw) -> str:
@@ -314,6 +321,8 @@ async def api_edit_bot(bot_id: int, payload: dict, _: Me = Depends(need_owner)):
         fields["enabled"] = payload["enabled"]
     with SessionLocal() as db:
         row = db.get(Bot, bot_id)
+        if payload.get("color") in dict(COLORS):
+            db.merge(Meta(key=f"color:{bot_id}", value=payload["color"]))
         for k, v in fields.items():
             setattr(row, k, v)
         db.commit()
@@ -337,6 +346,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
         for model in (Send, Schedule, Message, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
+        db.execute(delete(Meta).where(Meta.key == f"color:{bot_id}"))
         db.delete(row)
         db.commit()
     runner = runners.pop(bot_id, None)

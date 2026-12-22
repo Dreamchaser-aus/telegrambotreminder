@@ -3,30 +3,25 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>登录 · Telegram 群发后台</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap"/>
+  <title>登录，Telegram 群发后台</title>
+  <link rel="stylesheet" href="/static/base.css"/>
   <style>
-    *{ box-sizing:border-box; }
-    body{ margin:0; min-height:100vh; padding:24px; display:flex; align-items:center; justify-content:center; background:#10332A; color:#12211C; font:16px/1.6 Manrope,'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }
+    body{ min-height:100vh; display:grid; place-items:center; padding:24px; }
     svg{ position:fixed; inset:0; width:100%; height:100%; }
-    form{ position:relative; width:100%; max-width:400px; background:#fff; border-radius:18px; padding:36px 32px; }
-    h1{ margin:0; font-size:26px; line-height:1.3; font-weight:800; } p{ margin:4px 0 0; color:#4A5D55; }
-    label{ display:block; font-weight:500; margin:18px 0 6px; }
-    input,button{ display:block; width:100%; min-height:48px; padding:0 14px; border:1px solid #8FA099; border-radius:10px; background:#fff; font:inherit; color:#12211C; }
-    button{ margin-top:22px; border:0; background:#0A6B50; color:#fff; font-weight:700; cursor:pointer; } button:hover{ filter:brightness(.95); }
-    :focus-visible{ outline:3px solid #E09A00; outline-offset:2px; }
-    .err{ color:#A8321B; margin-top:14px; } .err:empty{ display:none; }
+    form{ position:relative; width:100%; max-width:400px; background:#fff; border:1px solid var(--line); border-top:6px solid var(--ink); border-radius:14px; padding:32px; box-shadow:0 0 0 20px var(--ground); }
+    h1{ font-size:26px; } label{ margin-top:18px; } button{ width:100%; min-height:50px; margin-top:24px; }
+    .err{ margin-top:14px; padding:10px 14px; border-radius:8px; background:#FBE0DC; color:#8E1A11; } .err:empty{ display:none; }
   </style>
 </head>
 <body>
-  <svg aria-hidden="true" viewBox="0 0 1360 860" preserveAspectRatio="xMidYMax slice"><circle cx="680" cy="640" r="430" fill="#FFC64D"/><path d="M0 640 L250 540 L470 640 L760 500 L1040 630 L1360 520 V860 H0Z" fill="#0A6B50"/><path d="M0 760 L380 670 L820 780 L1360 680 V860 H0Z" fill="#0B2821"/></svg>
+  <svg aria-hidden="true" viewBox="0 0 1360 900" preserveAspectRatio="xMidYMid slice"><path d="M0 186H1360" stroke="#DCE0E6"/><path d="M0 316H1360" stroke="#DCE0E6"/><path d="M0 446H1360" stroke="#DCE0E6"/><path d="M0 576H1360" stroke="#DCE0E6"/><path d="M0 706H1360" stroke="#DCE0E6"/><path d="M0 836H1360" stroke="#DCE0E6"/><rect x="220" y="116" width="13" height="44" rx="4" fill="#0B7268"/><rect x="300" y="116" width="13" height="44" rx="4" fill="#0B7268"/><rect x="140" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="220" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="300" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="1260" y="246" width="13" height="44" rx="4" fill="#2459C9"/><rect x="60" y="376" width="13" height="44" rx="4" fill="#7A3FB5"/><rect x="1260" y="376" width="13" height="44" rx="4" fill="#7A3FB5"/><rect x="1180" y="506" width="13" height="44" rx="4" fill="#8C5A00"/><rect x="1260" y="506" width="13" height="44" rx="4" fill="#8C5A00"/><rect x="140" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1100" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1180" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="1260" y="636" width="13" height="44" rx="4" fill="#B0266F"/><rect x="60" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="300" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="940" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="1020" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/><rect x="1260" y="766" width="13" height="44" rx="4" fill="#3B7A1E"/></svg>
   <form method="post" action="/login">
     <h1>Telegram 群发后台</h1>
-    <p>请登录</p>
+    <p class="muted">登录后管理你负责的品牌</p>
     <div class="err" role="alert">%ERR%</div>
-    <label for="u">用户名</label><input id="u" name="username" autocomplete="username" required />
-    <label for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required />
-    <button>登录</button>
+    <label class="lab" for="u">用户名</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required/>
+    <label class="lab" for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required/>
+    <button class="primary">登录</button>
   </form>
 </body>
 </html>
