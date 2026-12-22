@@ -124,6 +124,14 @@ class Reply(Base):
     buttons: Mapped[str] = mapped_column(Text, default="[]")               # JSON：[[{"text","url"} 或 {"text","action"}]]
 
 
+class ScheduleVia(Base):
+    """有这一行的排程：先发到这个频道，再从频道转发给其他对象，浏览数会累计在频道帖子上。"""
+    __tablename__ = "schedule_via"
+    schedule_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    bot_id: Mapped[int]      = mapped_column(Integer, index=True)
+    chat_id: Mapped[int]     = mapped_column(BigInteger)
+
+
 class Send(Base):
     __tablename__ = "sends"
     id: Mapped[int]         = mapped_column(Integer, primary_key=True)

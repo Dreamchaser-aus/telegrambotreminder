@@ -231,7 +231,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=5"></script>
+<script src="/static/i18n.js?v=6"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -598,7 +598,7 @@
 
   // ================= 选择「发什么、发给谁」 =================
   function destPicker(start) {
-    const s = { message_id: start.message_id ?? null, to_users: !!start.to_users, targets: new Set(start.targets || []) };
+    const s = { message_id: start.message_id ?? null, to_users: !!start.to_users, targets: new Set(start.targets || []), via: start.via || null };
     const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: $t('每次随机抽一条（共 {0} 条）', messages.length) }), ...messages.map((m) => el('option', { value: m.id, textContent: (m.image ? $t('［图］') : '') + first(m.text, 36) })));
     sel.value = s.message_id ?? '';
     const box = el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('发给谁') }));
@@ -607,16 +607,22 @@
       box.replaceChildren(box.firstChild, check($t('全部个人订阅者（{0} 位）', subs), s.to_users, (on) => { s.to_users = on; }));
       for (const [kind, name] of [['channel', $t('频道')], ['group', $t('群组')]]) {
         const list = live.filter((c) => c.kind === kind); if (!list.length) continue;
-        const grid = el('div', { className: 'checks' }); if (list.length > 1) grid.append(check(kind === 'channel' ? $t('全部频道') : $t('全部群组'), list.every((c) => s.targets.has(c.id)), (on) => { list.forEach((c) => on ? s.targets.add(c.id) : s.targets.delete(c.id)); draw(); }));
+        const grid = el('div', { className: 'checks' }); if (list.length > 1) grid.append(check(kind === 'channel' ? $t('全部频道') : $t('全部群组'), list.every((c) => s.targets.has(c.id)), (on) => { list.forEach((c) => on || c.id === s.via ? s.targets.add(c.id) : s.targets.delete(c.id)); draw(); }));
         grid.append(...list.map((c) => check(c.title, s.targets.has(c.id), (on) => { on ? s.targets.add(c.id) : s.targets.delete(c.id); draw(); })));
+        if (s.via && kind === 'channel') { const n = grid.lastChild.parentNode.children[list.findIndex((c) => c.id === s.via) + (list.length > 1 ? 1 : 0)]; if (n) n.firstChild.disabled = true; }
         box.append(el('div', { className: 'small muted', textContent: name, style: 'margin-top:8px' }), grid);
       }
       if (!live.length) box.append(el('p', { className: 'small muted', textContent: $t('还没有连接频道或群组，可以到「频道群组」页连接。') }));
     };
+    const own = live.filter((c) => c.kind === 'channel'); if (!own.some((c) => c.id === s.via)) s.via = null;
+    const way = el('select', {}, el('option', { value: '', textContent: $t('直接发给每个对象') }), ...own.map((c) => el('option', { value: c.id, textContent: $t('先发到频道「{0}」，再转发给其他对象', c.title) }))); way.value = s.via || '';
+    const how = field($t('发送方式'), way), hint = el('p', { className: 'small muted', style: 'margin-top:6px' }); how.append(hint);
+    const tell = () => { hint.textContent = s.via ? $t('转发出去的浏览也会算进频道帖子。对方会看到「转发自」这个频道。') : $t('每个对象收到的是独立的消息，浏览数不会合并。'); };
+    way.onchange = () => { s.via = way.value || null; if (s.via) s.targets.add(s.via); tell(); draw(); }; tell();
     draw();
-    return { state: s, fields: [field($t('发哪条消息'), sel), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets] }) };
+    return { state: s, fields: [field($t('发哪条消息'), sel), ...(own.length ? [how] : []), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets], via: s.via }) };
   }
-  const describe = (s) => { const names = s.targets.map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
+  const describe = (s) => { const from = s.via && chats.find((c) => c.id === s.via), names = s.targets.filter((id) => !from || id !== s.via).map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); if (from) return names.length ? $t('先发到「{0}」，再转发给 {1}', from.title, names.join($t('、'))) : from.title; return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
   const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
   const sendNow = guard(async () => {
     await refreshAll(); if (!messages.length) { toast($t('还没有消息，请先新增一条')); return; }
@@ -648,7 +654,7 @@
   });
   const delSlot = guard(async (s) => {
     await b('schedules/' + s.id, 'DELETE'); await loadSlots();
-    toast($t('已删除 {0}', hhmm(s)), $t('撤销'), guard(async () => { await b('schedules', 'POST', { hour: s.hour, minute: s.minute, message_id: s.message_id, to_users: s.to_users, targets: s.targets }); await loadSlots(); }));
+    toast($t('已删除 {0}', hhmm(s)), $t('撤销'), guard(async () => { await b('schedules', 'POST', { hour: s.hour, minute: s.minute, message_id: s.message_id, to_users: s.to_users, targets: s.targets, via: s.via }); await loadSlots(); }));
   });
 
   // ================= 频道与群组 =================

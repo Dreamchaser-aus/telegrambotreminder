@@ -27,7 +27,7 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
 from runner import CE_PATTERN, BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -350,7 +350,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, Schedule, MessageButtons, Message, Reply, EmojiPack, Chat, Subscriber, AccountBot):
+        for model in (Send, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
         db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
         db.delete(row)
@@ -440,14 +440,18 @@ def own(db, model, row_id: int, bot_id: int):
 def destination(db, r: BotRunner, payload: dict) -> dict:
     """只接受这个 bot 自己的频道和群组。"""
     mine = {str(x): x for x in db.scalars(select(Chat.chat_id).where(Chat.bot_id == r.id))}
-    targets = sorted(mine[k] for k in {str(x) for x in payload.get("targets") or []} if k in mine)
+    targets = {mine[k] for k in {str(x) for x in payload.get("targets") or []} if k in mine}
+    via = mine.get(str(payload.get("via") or ""))
+    if payload.get("via") and (via is None or db.get(Chat, (r.id, via)).kind != "channel"):
+        raise HTTPException(400, "找不到这个频道")
+    targets = sorted(targets | {via} if via else targets)
     to_users = payload.get("to_users") is True
     if not to_users and not targets:
         raise HTTPException(400, "请至少选一个发送对象")
     mid = payload.get("message_id")
     if mid is not None:
         mid = own(db, Message, int(mid) if str(mid).isdigit() else 0, r.id).id
-    return {"to_users": to_users, "targets": targets, "message_id": mid}
+    return {"to_users": to_users, "targets": targets, "message_id": mid, "via": via}
 
 
 # ---- 消息 ----
@@ -681,7 +685,8 @@ async def api_emoji_image(emoji_id: str, r: BotRunner = Depends(need_bot)):
 @app.get("/api/b/{bot_id}/schedules")
 def api_schedules(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
-        return [{"id": s.id, "hour": s.hour, "minute": s.minute, "message_id": s.message_id, "to_users": s.to_users,
+        via = {x.schedule_id: str(x.chat_id) for x in db.scalars(select(ScheduleVia).where(ScheduleVia.bot_id == r.id))}
+        return [{"id": s.id, "via": via[s.id] if s.id in via and int(via[s.id]) in json.loads(s.targets) else None, "hour": s.hour, "minute": s.minute, "message_id": s.message_id, "to_users": s.to_users,
                  "targets": [str(x) for x in json.loads(s.targets)]}
                 for s in db.scalars(select(Schedule).where(Schedule.bot_id == r.id).order_by(Schedule.hour, Schedule.minute, Schedule.id))]
 
@@ -694,10 +699,22 @@ def schedule_fields(db, r: BotRunner, payload: dict) -> dict:
     return {"hour": h, "minute": m, **d, "targets": json.dumps(d["targets"])}
 
 
+def set_via(db, s: Schedule, via: Optional[int]):
+    if via:
+        db.merge(ScheduleVia(schedule_id=s.id, bot_id=s.bot_id, chat_id=via))
+    else:
+        db.execute(delete(ScheduleVia).where(ScheduleVia.schedule_id == s.id))
+
+
 @app.post("/api/b/{bot_id}/schedules")
 async def api_add_schedule(payload: dict, r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
-        db.add(Schedule(bot_id=r.id, **schedule_fields(db, r, payload)))
+        f = schedule_fields(db, r, payload)
+        via = f.pop("via")
+        s = Schedule(bot_id=r.id, **f)
+        db.add(s)
+        db.flush()
+        set_via(db, s, via)
         db.commit()
     reload_jobs()
     return {"ok": True}
@@ -707,7 +724,9 @@ async def api_add_schedule(payload: dict, r: BotRunner = Depends(need_bot)):
 async def api_edit_schedule(sid: int, payload: dict, r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
         s = own(db, Schedule, sid, r.id)
-        for k, v in schedule_fields(db, r, payload).items():
+        f = schedule_fields(db, r, payload)
+        set_via(db, s, f.pop("via"))
+        for k, v in f.items():
             setattr(s, k, v)
         db.commit()
     reload_jobs()
@@ -717,7 +736,9 @@ async def api_edit_schedule(sid: int, payload: dict, r: BotRunner = Depends(need
 @app.delete("/api/b/{bot_id}/schedules/{sid}")
 async def api_delete_schedule(sid: int, r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
-        db.delete(own(db, Schedule, sid, r.id))
+        s = own(db, Schedule, sid, r.id)
+        set_via(db, s, None)
+        db.delete(s)
         db.commit()
     reload_jobs()
     return {"ok": True}
@@ -805,7 +826,7 @@ async def api_send_now(payload: dict, r: BotRunner = Depends(need_bot), me: Me =
     need_running(r)
     with SessionLocal() as db:
         d = destination(db, r, payload)
-    return {"ok": True, "id": r.broadcast("manual", d["message_id"], d["to_users"], d["targets"], actor=me.name)}
+    return {"ok": True, "id": r.broadcast("manual", d["message_id"], d["to_users"], d["targets"], actor=me.name, via=d["via"])}
 
 
 @app.post("/api/b/{bot_id}/sends/{sid}/stop")

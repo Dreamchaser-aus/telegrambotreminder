@@ -18,7 +18,7 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHan
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -498,8 +498,15 @@ class BotRunner:
         return {"text": msg.text.replace("\r\n", "\n"), "image": msg.image, "rows": rows, "alts": self.alts(), "username": self.bot.username}
 
     def sender(self, c: dict) -> Callable[[int], Awaitable]:
+        via = c.get("via")
+
         async def send(uid: int):
-            m = await self.deliver(uid, c)
+            if via and c.get("post"):       # 频道已经发好：转发那一帖
+                m = await self.bot.forward_message(uid, via, c["post"])
+            else:
+                m = await self.deliver(uid, c)      # 频道本身；频道发不出去时，其他人也走这里直接发送
+                if uid == via:
+                    c["post"] = m.message_id
             if uid < 0:
                 self._own_posts.add((uid, m.message_id))
         return send
@@ -507,12 +514,15 @@ class BotRunner:
     @staticmethod
     def remark(c: dict) -> str:
         """发完后写进记录的提醒。"""
+        if c.get("via") and not c.get("post"):
+            return "没能先发到频道，其他对象已改为直接发送，不会累计频道浏览数"
         lost = c.get("lost", set())
         if "chat" in lost:
             return "Premium emoji 或按钮样式没有生效，已改用普通样式。请确认 bot 拥有者的 Telegram 账号有 Premium"
         return "频道不支持 bot 发送 Premium emoji，频道里显示的是普通 emoji" if lost else ""
 
-    def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "") -> int:
+    def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "",
+                  via: Optional[int] = None) -> int:
         """建立记录并在后台发送。"""
         msg = self.pick(message_id)
         people = self.audience(to_users, targets)
@@ -520,8 +530,20 @@ class BotRunner:
         sid = self.create(kind=kind, actor=actor, snippet=render_text(msg.text, self.alts(), True)[0][:200] if msg else "", status="skipped" if problem else "pending", note=problem)
         if not problem:
             c = self.content(msg)
-            self.spawn(self.run(sid, people, self.sender(c), lambda: self.remark(c)))
+            c["via"] = via
+            self.spawn(self._start_send(sid, people, c))
         return sid
+
+    async def _start_send(self, sid: int, people: List[int], c: dict):
+        via = c["via"]
+        if via in people:
+            people = [via] + [x for x in people if x != via]        # 频道一定要最先发
+            try:    # 频道绑定的讨论组由 Telegram 自动同步，再转发会重复
+                linked = (await self.bot.get_chat(via)).linked_chat_id
+                people = [x for x in people if x != linked]
+            except TelegramError as e:
+                logger.warning("读取频道资料失败: %s", e)
+        await self.run(sid, people, self.sender(c), lambda: self.remark(c))
 
     def fire(self, schedule_id: int):
         with SessionLocal() as db:
@@ -529,7 +551,9 @@ class BotRunner:
             if not s:
                 return
             args = s.message_id, s.to_users, json.loads(s.targets)
-        self.broadcast("schedule", *args)
+            row = db.get(ScheduleVia, schedule_id)
+            via = row.chat_id if row else None
+        self.broadcast("schedule", *args, via=via)
 
     # ---------- 频道帖子自动转发 ----------
     def on_post(self, post):
