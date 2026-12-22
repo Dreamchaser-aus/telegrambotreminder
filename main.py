@@ -64,8 +64,15 @@ async def fire_job(bot_id: int, schedule_id: int):      # 必须是协程，才�
     fire(bot_id, schedule_id)
 
 
+async def sync_avatars():
+    for r in list(runners.values()):
+        if r.app:
+            r.spawn(r.sync_avatar())
+
+
 def reload_jobs():
     scheduler.remove_all_jobs()
+    scheduler.add_job(sync_avatars, "interval", hours=6, id="avatars")
     with SessionLocal() as db:
         for s in db.scalars(select(Schedule)):
             scheduler.add_job(fire_job, "cron", args=[s.bot_id, s.id], id=str(s.id), hour=s.hour, minute=s.minute)
@@ -210,14 +217,15 @@ def api_me(me: Me = Depends(need_login)):
     with SessionLocal() as db:
         rows = [b for b in db.scalars(select(Bot).order_by(Bot.id)) if me.can(b.id)]
         count = dict(db.execute(select(Subscriber.bot_id, func.count()).group_by(Subscriber.bot_id)).all())
-        plans, colors = {}, {m.key: m.value for m in db.scalars(select(Meta).where(Meta.key.like("color:%")))}
+        plans, looks = {}, {m.key: m.value for m in db.scalars(select(Meta).where(Meta.key.like("color:%") | Meta.key.like("avatar:%")))}
         for s in db.scalars(select(Schedule)):
             plans.setdefault(s.bot_id, []).append({"hour": s.hour, "minute": s.minute})
         out = []
         for b in rows:
             last = db.scalar(select(Send).where(Send.bot_id == b.id, Send.total > 0).order_by(desc(Send.id)).limit(1))
             out.append({"id": b.id, "name": b.name, "username": b.username, "enabled": b.enabled, **runners[b.id].status(),
-                        "users": count.get(b.id, 0), "plan": plans.get(b.id, []), "color": colors.get(f"color:{b.id}", COLORS[(b.id - 1) % len(COLORS)][0]),
+                        "users": count.get(b.id, 0), "plan": plans.get(b.id, []), "color": looks.get(f"color:{b.id}", COLORS[(b.id - 1) % len(COLORS)][0]),
+                        "avatar": looks.get(f"avatar:{b.id}", ""),
                         "last": last and {"at": iso(last.created_at), "sent": last.sent, "total": last.total, "blocked": last.blocked, "failed": last.failed}})
     return {"name": me.name, "owner": me.owner, "bots": out, "colors": COLORS, "can_add": not security.SECRET_IS_TEMP}
 
@@ -334,6 +342,14 @@ async def api_edit_bot(bot_id: int, payload: dict, _: Me = Depends(need_owner)):
     return {"ok": True}
 
 
+@app.post("/api/bots/{bot_id}/avatar")
+async def api_sync_avatar(bot_id: int, _: Me = Depends(need_owner)):
+    if bot_id not in runners:
+        raise HTTPException(404, "找不到这个 bot")
+    need_running(runners[bot_id])
+    return {"avatar": await runners[bot_id].sync_avatar()}
+
+
 @app.delete("/api/bots/{bot_id}")
 async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
     with SessionLocal() as db:
@@ -343,10 +359,13 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if row.enabled:
             raise HTTPException(400, "请先停用，再删除")
         images = [x for x in db.scalars(select(Message.image).where(Message.bot_id == bot_id)) if x]
+        avatar = db.get(Meta, f"avatar:{bot_id}")
+        if avatar:
+            images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
         for model in (Send, Schedule, Message, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
-        db.execute(delete(Meta).where(Meta.key == f"color:{bot_id}"))
+        db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
         db.delete(row)
         db.commit()
     runner = runners.pop(bot_id, None)
