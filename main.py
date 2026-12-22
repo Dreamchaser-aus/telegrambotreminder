@@ -27,8 +27,8 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, Message, Meta, Schedule, Send, SendResult, Subscriber, now, utc
-from runner import BotRunner
+from models import Account, AccountBot, Bot, Chat, Message, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
+from runner import CE_PATTERN, BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)      # INFO 级会把 token 写进日志
@@ -298,15 +298,6 @@ async def api_add_bot(payload: dict, _: Me = Depends(need_owner)):
     return {"ok": True, "id": bot_id}
 
 
-@app.get("/api/bots/{bot_id}")
-def api_bot(bot_id: int, _: Me = Depends(need_owner)):
-    with SessionLocal() as db:
-        b = db.get(Bot, bot_id)
-        if not b:
-            raise HTTPException(404, "找不到这个 bot")
-        return {"id": b.id, "name": b.name, "start_text": b.start_text, "stop_text": b.stop_text, "none_text": b.none_text}
-
-
 @app.patch("/api/bots/{bot_id}")
 async def api_edit_bot(bot_id: int, payload: dict, _: Me = Depends(need_owner)):
     if bot_id not in runners:
@@ -314,11 +305,6 @@ async def api_edit_bot(bot_id: int, payload: dict, _: Me = Depends(need_owner)):
     fields = {}
     if "name" in payload:
         fields["name"] = clean_name(payload["name"])
-    for k in ("start_text", "stop_text", "none_text"):
-        if k in payload:
-            fields[k] = str(payload[k] or "").strip()
-            if not 0 < len(fields[k]) <= 4096:
-                raise HTTPException(400, "回复文字不能空白，最多 4096 字")
     if payload.get("token"):
         token, tg_id, username = await verify_token(payload["token"])
         with SessionLocal() as db:
@@ -359,11 +345,12 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if row.enabled:
             raise HTTPException(400, "请先停用，再删除")
         images = [x for x in db.scalars(select(Message.image).where(Message.bot_id == bot_id)) if x]
+        images += [x for x in db.scalars(select(Reply.image).where(Reply.bot_id == bot_id)) if x]
         avatar = db.get(Meta, f"avatar:{bot_id}")
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, Schedule, Message, Chat, Subscriber, AccountBot):
+        for model in (Send, Schedule, Message, Reply, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
         db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
         db.delete(row)
@@ -471,6 +458,19 @@ def check_text(text) -> str:
     return text
 
 
+async def save_image(file: UploadFile, bot_id: int) -> str:
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
+    if ext not in IMAGE_EXTS:
+        raise HTTPException(400, "只支持 JPG、PNG、WEBP 图片")
+    data = await file.read(MAX_IMAGE + 1)
+    if len(data) > MAX_IMAGE:
+        raise HTTPException(400, "图片不能超过 10MB")
+    name = f"b{bot_id}_{uuid.uuid4().hex}{ext}"
+    with open(os.path.join(config.MEDIA_DIR, name), "wb") as f:
+        f.write(data)
+    return name
+
+
 @app.get("/api/b/{bot_id}/messages")
 def api_messages(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
@@ -483,15 +483,7 @@ def api_messages(r: BotRunner = Depends(need_bot)):
 async def api_add_message(text: str = Form(...), file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
     text, name = check_text(text), None
     if file:
-        ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
-        if ext not in IMAGE_EXTS:
-            raise HTTPException(400, "只支持 JPG、PNG、WEBP 图片")
-        data = await file.read(MAX_IMAGE + 1)
-        if len(data) > MAX_IMAGE:
-            raise HTTPException(400, "图片不能超过 10MB")
-        name = f"b{r.id}_{uuid.uuid4().hex}{ext}"
-        with open(os.path.join(config.MEDIA_DIR, name), "wb") as f:
-            f.write(data)
+        name = await save_image(file, r.id)
     with SessionLocal() as db:
         db.add(Message(bot_id=r.id, text=text, image=name))
         db.commit()
@@ -522,6 +514,63 @@ def api_delete_message(mid: int, r: BotRunner = Depends(need_bot)):
     if image:
         drop_image(image)
     return {"ok": True}
+
+
+# ---- 自动回复 ----
+KINDS = ("start", "stop", "none")
+
+
+def clean_link(value) -> str:
+    """接受完整网址、example.com、t.me/xxx、@用户名。"""
+    v = str(value or "").strip()
+    if re.fullmatch(r"@[A-Za-z]\w{3,31}", v):
+        return "https://t.me/" + v[1:]
+    if not re.match(r"[a-z][a-z0-9+.-]*:", v, re.I):
+        v = "https://" + v
+    if len(v) > 2000 or not re.fullmatch(r"https?://[^\s/?#@]+\.[^\s/?#@.]{2,}([/?#]\S*)?|tg://\S+", v, re.I):
+        raise HTTPException(400, "按钮的链接不正确")
+    return v
+
+
+def clean_buttons(raw: str) -> list:
+    try:
+        rows = json.loads(raw)
+        out = [[{"text": str(b["text"]).strip(), "action": "subscribe"} if b.get("action") == "subscribe"
+                else {"text": str(b["text"]).strip(), "url": clean_link(b.get("url"))} for b in row] for row in rows if row]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise HTTPException(400, "按钮格式不正确")
+    if any(not 0 < len(b["text"]) <= 64 for row in out for b in row):
+        raise HTTPException(400, "每个按钮都要填文字，最多 64 字")
+    if sum(map(len, out)) > 10 or any(len(row) > 4 for row in out):
+        raise HTTPException(400, "最多 10 个按钮，同一排最多 4 个")
+    return out
+
+
+@app.get("/api/b/{bot_id}/replies")
+def api_replies(r: BotRunner = Depends(need_bot)):
+    return {k: dict(zip(("text", "image", "buttons"), r.reply_content(k))) for k in KINDS}
+
+
+@app.post("/api/b/{bot_id}/replies/{kind}")
+async def api_save_reply(kind: str, text: str = Form(""), buttons: str = Form("[]"), keep_image: bool = Form(False),
+                         file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
+    if kind not in KINDS:
+        raise HTTPException(404, "找不到")
+    text, rows = check_text(text), clean_buttons(buttons)
+    old = r.reply_content(kind)[1]
+    image = await save_image(file, r.id) if file else old if keep_image else None
+    size = len(CE_PATTERN.sub("🙂", text).encode("utf-16-le")) // 2      # Telegram 按 UTF-16 计算字数
+    if size > (1024 if image else 4096):
+        if file:
+            drop_image(image)
+        raise HTTPException(400, "文字超出 Telegram 上限（带图片 1024 字，不带图片 4096 字）")
+    with SessionLocal() as db:
+        db.merge(Reply(bot_id=r.id, kind=kind, text=text, image=image, buttons=json.dumps(rows, ensure_ascii=False)))
+        setattr(db.get(Bot, r.id), kind + "_text", text)        # 退回旧版时文字仍然正确
+        db.commit()
+    if old and old != image:
+        drop_image(old)
+    return {"text": text, "image": image, "buttons": rows}
 
 
 # ---- 排程 ----
