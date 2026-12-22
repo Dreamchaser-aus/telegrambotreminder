@@ -54,8 +54,11 @@
     .txt{ flex:1; min-width:0; } .body{ white-space:pre-wrap; overflow-wrap:anywhere; } .body.long{ max-height:154px; overflow:hidden; -webkit-mask:linear-gradient(#000 70%,transparent); mask:linear-gradient(#000 70%,transparent); } .more{ min-height:36px; padding:0; color:var(--brand); }
     .uses{ margin-top:10px; font-size:14px; color:var(--muted); } .uses b{ font:600 15px/1 var(--num); color:var(--brand); } .acts{ display:flex; gap:2px; align-self:flex-start; }
     #composer{ position:sticky; top:20px; } .chat{ background:#DCE6EE; border-radius:8px; padding:18px 14px; } .bubble{ max-width:310px; background:#fff; border-radius:12px 12px 12px 3px; overflow:hidden; } .bubble img{ display:block; width:100%; max-height:210px; object-fit:cover; } .bubble div{ padding:9px 13px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow-y:auto; }
-    .btnRow{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:14px; border:1px solid var(--line); border-radius:8px; } .btnRow > input:nth-of-type(2),.btnRow > .row{ grid-column:1/-1; }
-    .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#5F7F96; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #rpReset{ font-weight:600; }
+    .kbd{ display:flex; flex-direction:column; gap:6px; } .kRow{ display:flex; gap:6px; } .kBtn{ flex:1; min-width:0; min-height:44px; padding:0 8px; border:1px solid var(--edge); border-radius:7px; font-size:15px; } .kBtn > span{ overflow:hidden; text-overflow:ellipsis; } .kBtn[aria-pressed=true]{ border-color:var(--act); box-shadow:0 0 0 1px var(--act); background:var(--soft); } .kBtn.over{ box-shadow:-4px 0 0 var(--act); } .kPlus{ flex:0 0 44px; padding:0; border-style:dashed; color:var(--muted); font-size:20px; font-weight:400; } .kPlus.over{ background:var(--soft); border-color:var(--act); } .kNew{ width:100%; border-style:dashed; font-weight:400; }
+    .kEdit{ margin-top:12px; padding:14px; border-radius:8px; background:var(--ground); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; } .kEdit > .full{ grid-column:1/-1; } .kEdit .lab{ font-size:14px; margin-bottom:4px; } .kEdit .head{ flex-wrap:wrap; align-items:flex-end; gap:8px; } .kEdit .head > div:first-child{ flex:none; } .moves{ display:grid; grid-template-columns:repeat(4,44px); gap:6px; } .moves button{ padding:0; } .moves svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
+    #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+    .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
     .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; } .pick input:focus-visible + span{ outline:3px solid #F0A400; outline-offset:2px; }
     /* 排程、频道 */
     .slot{ display:flex; align-items:center; gap:12px 24px; padding:16px 24px; } .slot + .slot{ border-top:1px solid var(--line); } .slot > b{ flex:none; width:86px; font:700 34px/1 var(--num); font-variant-numeric:tabular-nums; } .grow{ flex:1; min-width:0; overflow-wrap:anywhere; } .clip{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-weight:600; }
@@ -133,11 +136,12 @@
         <section class="side card pad" id="composer">
           <h2 id="formTitle">新增消息</h2>
           <div><div class="head"><label class="lab" for="draft">文案</label><span class="small muted" id="count"></span></div>
-            <textarea id="draft" rows="5" placeholder="输入要发送的内容"></textarea><p class="small red" id="over" hidden></p></div>
+            <textarea id="draft" rows="5" placeholder="输入要发送的内容"></textarea><button class="plain emoBtn" id="draftEmo" type="button">Premium emoji</button><p class="small red" id="over" hidden></p></div>
           <div class="row" id="imageRow">
             <label class="pick"><input type="file" id="image" accept="image/jpeg,image/png,image/webp"/><span class="btn" id="imageLabel">添加图片（可选）</span></label>
             <button class="plain red" id="clearImage" hidden>移除图片</button><span class="small muted">JPG、PNG、WEBP，10MB 以内</span></div>
-          <div><div class="lab">用户会看到</div><div class="chat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div></div></div>
+          <fieldset><legend class="lab">按钮</legend><div id="msgButtons"></div></fieldset>
+          <div><div class="lab">用户会看到</div><div class="chat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div><div id="pvBtns"></div></div></div>
           <div class="row"><button class="primary" id="saveBtn" style="flex:1">加入消息</button><button id="cancelBtn" style="min-height:48px" hidden>取消</button></div>
         </section>
       </div>
@@ -172,10 +176,10 @@
         <section class="wide card pad stack" style="gap:18px">
           <div class="tabs" id="rpTabs" role="group" aria-label="选择回复" style="margin:0"></div>
           <p class="muted" id="rpNote"></p>
-          <div><div class="head"><label class="lab" for="rpText">文案</label><span class="small muted" id="rpCount"></span></div><textarea id="rpText" rows="6"></textarea></div>
+          <div><div class="head"><label class="lab" for="rpText">文案</label><span class="small muted" id="rpCount"></span></div><textarea id="rpText" rows="6"></textarea><button class="plain emoBtn" id="rpEmo" type="button">Premium emoji</button></div>
           <div class="row"><label class="pick"><input type="file" id="rpFile" accept="image/jpeg,image/png,image/webp"/><span class="btn" id="rpImgLabel">添加图片（可选）</span></label>
             <button class="plain red" id="rpNoImg" hidden>移除图片</button><span class="small muted">JPG、PNG、WEBP，10MB 以内</span></div>
-          <fieldset><legend class="lab">按钮</legend><div class="stack" id="rpButtons"></div><button id="rpAdd" style="margin-top:10px">新增按钮</button></fieldset>
+          <fieldset><legend class="lab">按钮</legend><div id="rpButtons"></div></fieldset>
           <p class="red" id="rpErr" role="alert" hidden></p>
           <div class="row"><button class="primary" id="rpSave">保存</button><button class="plain" id="rpReset">还原</button><span class="small muted" id="rpState" role="status"></span></div>
         </section>
@@ -210,6 +214,13 @@
     <div class="btns"><button id="dlgNo">取消</button><button class="primary" id="dlgYes"></button></div></dialog>
   <dialog id="form" aria-labelledby="formHead"><h2 id="formHead" style="margin:0"></h2><p class="muted" id="formIntro"></p><div id="formFields"></div><p class="red" id="formErr" role="alert" style="margin-top:12px" hidden></p>
     <div class="btns"><button id="formNo">取消</button><button class="primary" id="formYes"></button></div></dialog>
+  <dialog id="emo" aria-labelledby="emoTitle">
+    <div class="head"><h2 id="emoTitle" style="margin:0">Premium emoji</h2><button id="emoClose">关闭</button></div>
+    <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道里会显示成普通 emoji。</p>
+    <div id="emoPacks"></div>
+    <div class="emoAdd"><label class="lab" for="emoRef">加入 emoji 包</label><div class="find" style="margin:0"><input type="text" id="emoRef" placeholder="t.me/addemoji/…"/><button class="primary" id="emoAdd">加入</button></div>
+      <p class="small muted">在 Telegram 点一个 Premium emoji，打开它的 emoji 包，再复制分享链接。</p><p class="red" id="emoErr" role="alert" hidden></p></div>
+  </dialog>
   <dialog id="who" aria-labelledby="whoTitle">
     <div class="wTop"><div class="head"><div><h2 id="whoTitle">收件名单</h2><p class="small muted" id="whoSub"></p></div><button id="whoClose">关闭</button></div>
       <div class="tabs" id="whoTabs"></div>
@@ -220,7 +231,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=4"></script>
+<script src="/static/i18n.js?v=5"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -231,7 +242,7 @@
   const label = (n, text) => { n.setAttribute('aria-label', text); return n; };
   const pad = (n) => String(n).padStart(2, '0'), hhmm = (s) => pad(s.hour) + ':' + pad(s.minute), mins = (s) => s.hour * 60 + s.minute;
   const when = (iso) => new Intl.DateTimeFormat(EN ? 'en-GB' : 'zh-CN', { timeZone: TZ, month: EN ? 'short' : 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
-  const first = (t, n = 40) => { const l = t.trim().split('\n')[0]; return l.length > n ? l.slice(0, n) + '…' : l; };
+  const first = (t, n = 40) => { const l = shown(t).split('\n')[0]; return l.length > n ? l.slice(0, n) + '…' : l; };
 
   let me = null, bot = null, view = '';
   let messages = [], slots = [], chats = [], subs = 0, users = null;
@@ -352,12 +363,12 @@
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
   const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => loadUsers() };
   async function route() {
-    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close();
+    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; packs = []; alts = {}; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -435,38 +446,96 @@
     form($t('修改我的密码'), '', [field($t('目前的密码'), o), field($t('新密码'), n, $t('至少 10 个字符'))], $t('修改'), async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast($t('密码已修改，其他设备需要重新登录')); });
   }
 
+  // ================= Premium emoji =================
+  // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
+  let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
+  const shown = (s) => s.trim().replace(CE, (_, id) => alts[id] || '🙂');
+  function ceImg(id) { const alt = alts[id] || '🙂'; if (!alts[id]) return document.createTextNode(alt); return el('img', { className: 'ce', alt, src: '/api/b/' + bot.id + '/emoji/' + id + '/image', loading: 'lazy', onerror() { this.replaceWith(alt); } }); }
+  function rich(node, text) { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceImg(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); node.replaceChildren(...out); }
+  async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
+  function drawEmoji() {
+    $('emoPacks').replaceChildren(...packs.map((p) => el('section', { style: 'margin-top:16px' }, el('div', { className: 'head' }, el('h3', { textContent: p.title }), label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: guard(async () => { await b('emoji/' + p.name, 'DELETE'); await loadEmoji(); drawEmoji(); redrawText(); }) }), $t('移除 {0}', p.title))),
+      el('div', { className: 'emoGrid' }, ...p.items.map(([id, alt]) => label(el('button', { type: 'button', onclick: () => { $('emo').close(); emoPick(id); } }, ceImg(id)), alt))))));
+  }
+  const openEmoji = guard(async (pick) => { emoPick = pick; $('emoErr').hidden = true; await loadEmoji(); drawEmoji(); $('emo').showModal(); });
+  const addEmoji = async () => {
+    const x = $('emoAdd'), ref = $('emoRef').value.trim(); if (!ref) { $('emoRef').focus(); return; } x.disabled = true; $('emoErr').hidden = true;
+    try { await b('emoji', 'POST', { ref }); $('emoRef').value = ''; await loadEmoji(); drawEmoji(); redrawText(); } catch (e) { if (e !== STALE) { $('emoErr').textContent = e.message; $('emoErr').hidden = false; } } finally { x.disabled = false; }
+  };
+  const redrawText = () => { drawForm(); drawMessages(); if (drafts[rpKind]) drawReplyState(); };
+  // 插入到光标所在的位置
+  function insertAt(area) { const [a, z] = [area.selectionStart, area.selectionEnd]; return (id) => { area.setRangeText('<ce:' + id + '>', a, z, 'end'); area.dispatchEvent(new Event('input')); area.focus(); }; }
+
+  // ================= 按钮排版 =================
+  const cleanRows = (rows) => rows.map((r) => r.map((x) => { const y = { text: x.text.trim() }; if (x.action) y.action = x.action; else y.url = (x.url || '').trim(); if (x.icon) y.icon = x.icon; if (x.style) y.style = x.style; return y; })).filter((r) => r.length);
+  const sameRows = (a, c) => JSON.stringify(cleanRows(a)) === JSON.stringify(cleanRows(c));
+  const copyRows = (rows) => JSON.parse(JSON.stringify(rows || []));
+  const face_ = (x) => [...(x.icon ? [ceImg(x.icon), ' '] : []), x.text || $t('按钮文字')];
+  const drawKeys = (box, rows) => box.replaceChildren(...rows.map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { className: x.style === 'primary' ? 'primary_' : x.style || '' }, ...face_(x))))));
+  const ARROWS = { left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7' };
+  // rows 就是画面上的排列；拖动或用箭头都是在移动 rows 里的位置
+  function buttonEditor(box, change) {
+    let rows = [], sel = null, drag = null; const MAX = 10, WIDE = 4, total = () => rows.reduce((n, r) => n + r.length, 0), at = (x) => { for (let i = 0; i < rows.length; i++) { const j = rows[i].indexOf(x); if (j >= 0) return [i, j]; } return [-1, -1]; };
+    const tidy = () => { for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].length) rows.splice(i, 1); };
+    const done = (focus) => { tidy(); change(); draw(); if (focus) { const n = box.querySelector(focus); if (n && !n.disabled) n.focus(); else { const c = box.querySelector('.kBtn[aria-pressed=true]'); if (c) c.focus(); } } };
+    function drop(row, before) { const x = drag; drag = null; if (!x || x === before) return; const [i, j] = at(x); if (row !== rows[i] && row.length >= WIDE) { toast($t('同一排最多 4 个')); return; } rows[i].splice(j, 1); if (!rows.includes(row)) rows.push(row); row.splice(before ? row.indexOf(before) : row.length, 0, x); sel = x; done(); }
+    const target = (n, go) => { n.ondragover = (e) => { if (drag) { e.preventDefault(); n.classList.add('over'); } }; n.ondragleave = () => n.classList.remove('over'); n.ondrop = (e) => { e.preventDefault(); n.classList.remove('over'); go(); }; return n; };
+    function move(way) {
+      const [i, j] = at(sel), r = rows[i];
+      if (way === 'left') [r[j - 1], r[j]] = [r[j], r[j - 1]]; if (way === 'right') [r[j + 1], r[j]] = [r[j], r[j + 1]];
+      if (way === 'up' || way === 'down') {
+        const d = way === 'up' ? -1 : 1, near = rows[i + d];
+        if (r.length > 1) { r.splice(j, 1); rows.splice(way === 'up' ? i : i + 1, 0, [sel]); }              // 先独立成一排
+        else if (near.length < WIDE) { r.splice(j, 1); near.push(sel); } else [rows[i], rows[i + d]] = [near, r];  // 再并入隔壁那排
+      }
+      done('[data-way=' + way + ']');
+    }
+    const can = (way) => { const [i, j] = at(sel), r = rows[i]; return way === 'left' ? j > 0 : way === 'right' ? j < r.length - 1 : r.length > 1 || !!rows[i + (way === 'up' ? -1 : 1)]; };
+    const add = (row) => { const x = { text: '', url: '' }; row.push(x); if (!rows.includes(row)) rows.push(row); sel = x; done(); const n = box.querySelector('.kEdit input'); if (n) n.focus(); };
+    function draw() {
+      const full = total() >= MAX, kb = el('div', { className: 'kbd' }, ...rows.map((r) => {
+        const row = el('div', { className: 'kRow' }, ...r.map((x) => { const n = el('button', { type: 'button', className: 'kBtn', draggable: true, onclick: () => { sel = sel === x ? null : x; draw(); const c = box.querySelector('.kBtn[aria-pressed=true]'); if (c) c.focus(); } }, el('span', {}, ...face_(x))); n.setAttribute('aria-pressed', x === sel); n.ondragstart = (e) => { drag = x; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.text); }; n.ondragend = () => { drag = null; }; return target(n, () => drop(r, x)); }));
+        if (r.length < WIDE) row.append(target(label(el('button', { type: 'button', className: 'kPlus', textContent: '+', disabled: full, onclick: () => add(r) }), $t('在这一排新增按钮')), () => drop(r)));
+        return row;
+      }));
+      if (!full || rows.length) kb.append(target(el('button', { type: 'button', className: 'kNew', textContent: full ? $t('最多 10 个按钮') : rows.length ? $t('新增一排') : $t('新增按钮'), disabled: full, onclick: () => add([]) }), () => drop([])));
+      box.replaceChildren(kb); if (!sel || at(sel)[0] < 0) { sel = null; if (total() > 1) box.append(el('p', { className: 'small muted', style: 'margin-top:8px', textContent: $t('拖动按钮可以换位置，点一下可以编辑。') })); return; }
+      const x = sel, keep = () => { change(); box.querySelector('.kBtn[aria-pressed=true] > span').replaceChildren(...face_(x)); };
+      const text = input('text', x.text), link = input('text', x.url, $t('网址或 @用户名')), kind = el('select', {}, el('option', { value: '', textContent: $t('打开链接') }), el('option', { value: 'subscribe', textContent: $t('订阅这个 bot') })), color = el('select', {}, ...[['', $t('默认')], ['primary', $t('蓝色')], ['success', $t('绿色')], ['danger', $t('红色')]].map(([value, t]) => el('option', { value, textContent: t })));
+      text.maxLength = 64; link.inputMode = 'url'; kind.value = x.action || ''; color.value = x.style || ''; text.oninput = () => { x.text = text.value; keep(); }; link.oninput = () => { x.url = link.value; keep(); }; color.onchange = () => { x.style = color.value; keep(); };
+      kind.onchange = () => { x.action = kind.value; if (x.action && !x.text.trim()) x.text = 'Subscribe'; done(); };
+      const icon = el('div', { className: 'row', style: 'gap:4px' }, el('button', { type: 'button', textContent: x.icon ? '' : $t('选择'), onclick: () => openEmoji((id) => { x.icon = id; done(); }) }, ...(x.icon ? [ceImg(x.icon)] : []))); if (x.icon) { label(icon.firstChild, $t('更换图标')); icon.append(el('button', { type: 'button', className: 'plain red', textContent: $t('移除'), onclick: () => { delete x.icon; done(); } })); }
+      const moves = el('div', { className: 'moves' }, ...[['left', $t('左移')], ['right', $t('右移')], ['up', $t('上移')], ['down', $t('下移')]].map(([way, t]) => { const n = label(el('button', { type: 'button', title: t, disabled: !can(way), onclick: () => move(way) }), t); n.dataset.way = way; n.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ARROWS[way] + '"/></svg>'; return n; }));
+      const wide = (n) => { n.classList.add('full'); return n; };
+      box.append(el('div', { className: 'kEdit' }, field($t('按钮文字'), text), field($t('点了之后'), kind), ...(x.action ? [] : [wide(field($t('链接'), link))]), field($t('颜色'), color), el('div', {}, el('div', { className: 'lab', textContent: $t('图标') }), icon), wide(el('div', { className: 'head' }, el('div', {}, el('div', { className: 'lab', textContent: $t('位置') }), moves), el('button', { type: 'button', className: 'plain red', textContent: $t('移除按钮'), onclick: () => { const [i, j] = at(x); rows[i].splice(j, 1); sel = null; done(); } })))));
+    }
+    return { set(next) { if (rows !== next) sel = null; rows = next; draw(); } };
+  }
+
   // ================= 自动回复 =================
   const KINDS = ['start', 'stop', 'none']; let saved = {}, drafts = {}, rpKind = 'start', rpBusy = false;
   const RP = { start: [$t('发送 /start'), $t('有人发送 /start 订阅时，bot 会回复这段内容。')], stop: [$t('发送 /stop'), $t('订阅者发送 /stop 退订时，bot 会回复这段内容。')], none: [$t('还没订阅'), $t('没订阅的人发送 /stop 时，bot 会回复这段内容。可以放一个「订阅」按钮。')] };
-  // 编辑时按钮是一个列表，join 表示和上一个放同一排；保存时再组成一排一排
-  const toList = (rows) => rows.flatMap((r) => r.map((x, i) => ({ text: x.text, url: x.url || '', action: x.action || '', join: i > 0 })));
-  const toRows = (list) => { const rows = []; for (const x of list) { const y = x.action ? { text: x.text.trim(), action: x.action } : { text: x.text.trim(), url: x.url.trim() }; if (x.join && rows.length) rows[rows.length - 1].push(y); else rows.push([y]); } return rows; };
-  const fresh = (k) => ({ text: saved[k].text, image: saved[k].image, file: null, url: '', buttons: toList(saved[k].buttons) });
-  function rpChanged(k) { const s = saved[k], d = drafts[k]; return !!s && !!d && (d.text.trim() !== s.text || d.image !== s.image || !!d.file || JSON.stringify(toRows(d.buttons)) !== JSON.stringify(s.buttons)); }
-  const loadReplies = guard(async () => { if (!KINDS.some(rpChanged)) { saved = await b('replies'); for (const k of KINDS) drafts[k] = fresh(k); } drawReply(); });
+  const fresh = (k) => ({ text: saved[k].text, image: saved[k].image, file: null, url: '', buttons: copyRows(saved[k].buttons) });
+  function rpChanged(k) { const s = saved[k], d = drafts[k]; return !!s && !!d && (d.text.trim() !== s.text || d.image !== s.image || !!d.file || !sameRows(d.buttons, s.buttons)); }
+  const loadReplies = guard(async () => { if (!KINDS.some(rpChanged)) { saved = await b('replies'); for (const k of KINDS) drafts[k] = fresh(k); } await loadEmoji(); drawReply(); });
   function drawReply() {
     const d = drafts[rpKind]; $('rpText').value = d.text; $('rpErr').hidden = true; $('rpNote').textContent = RP[rpKind][1];
-    $('rpButtons').replaceChildren(...d.buttons.map((x, i) => {
-      const text = input('text', x.text, $t('按钮文字')), link = input('text', x.url, $t('网址或 @用户名')), kind = el('select', {}, el('option', { value: '', textContent: $t('打开链接') }), el('option', { value: 'subscribe', textContent: $t('订阅这个 bot') }));
-      const n = i + 1; label(text, $t('按钮 {0} 的文字', n)); label(link, $t('按钮 {0} 的链接', n)); label(kind, $t('按钮 {0} 的作用', n)); text.maxLength = 64; link.inputMode = 'url'; kind.value = x.action; link.hidden = !!x.action;
-      text.oninput = () => { x.text = text.value; drawReplyState(); }; link.oninput = () => { x.url = link.value; drawReplyState(); }; kind.onchange = () => { x.action = kind.value; if (x.action && !x.text.trim()) x.text = 'Subscribe'; drawReply(); };
-      const row = el('div', { className: 'btnRow' }, text, kind, link, el('div', { className: 'row', style: 'justify-content:space-between' }, i ? check($t('和上一个放同一排'), x.join, (on) => { x.join = on; drawReplyState(); }) : el('span'), label(el('button', { type: 'button', className: 'plain red', textContent: $t('移除'), onclick: () => { d.buttons.splice(i, 1); if (d.buttons[0]) d.buttons[0].join = false; drawReply(); } }), $t('移除按钮 {0}', n))));
-      return row;
-    }));
+    rpKeys.set(d.buttons);
     drawReplyState();
   }
+  const rpKeys = buttonEditor($('rpButtons'), () => drawReplyState());
   function drawReplyState() {
     const d = drafts[rpKind], text = shown(d.text), src = d.url || (d.image ? media(d.image) : ''), max = src ? 1024 : 4096, over = text.length > max, changed = rpChanged(rpKind);
     $('rpTabs').replaceChildren(...KINDS.map((k) => { const x = el('button', { type: 'button', textContent: RP[k][0] + (rpChanged(k) ? ' •' : ''), onclick: () => { rpKind = k; drawReply(); $('rpTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === rpKind); if (rpChanged(k)) label(x, RP[k][0] + $t('，还没保存')); return x; }));
     $('rpCount').textContent = text.length + ' / ' + max; $('rpCount').className = over ? 'small red' : 'small muted';
-    $('rpImgLabel').textContent = src ? $t('更换图片') : $t('添加图片（可选）'); $('rpNoImg').hidden = !src; $('rpAdd').hidden = d.buttons.length >= 10;
+    $('rpImgLabel').textContent = src ? $t('更换图片') : $t('添加图片（可选）'); $('rpNoImg').hidden = !src;
     $('rpPvImg').hidden = !src; if (src) $('rpPvImg').src = src; else $('rpPvImg').removeAttribute('src');
-    $('rpPvText').textContent = text || $t('文案会显示在这里，换行也会保留。'); $('rpPvText').className = text ? '' : 'muted';
-    $('rpPvBtns').replaceChildren(...toRows(d.buttons).map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { textContent: x.text || $t('按钮文字') })))));
+    rich($('rpPvText'), d.text.trim() || $t('文案会显示在这里，换行也会保留。')); $('rpPvText').className = text ? '' : 'muted';
+    drawKeys($('rpPvBtns'), d.buttons);
     $('rpSave').disabled = rpBusy || !changed || over || !text; $('rpReset').hidden = !changed; $('rpState').textContent = rpBusy ? $t('正在保存…') : changed ? $t('还没保存') : $t('已经是最新的');
   }
   const saveReply = async () => {
-    const k = rpKind, d = drafts[k], owner = bot.id, fd = new FormData(); fd.append('text', d.text.trim()); fd.append('buttons', JSON.stringify(toRows(d.buttons))); fd.append('keep_image', !!d.image && !d.file); if (d.file) fd.append('file', d.file);
+    const k = rpKind, d = drafts[k], owner = bot.id, fd = new FormData(); fd.append('text', d.text.trim()); fd.append('buttons', JSON.stringify(cleanRows(d.buttons))); fd.append('keep_image', !!d.image && !d.file); if (d.file) fd.append('file', d.file);
     rpBusy = true; $('rpErr').hidden = true; drawReplyState();
     try { const r = await api('/api/b/' + owner + '/replies/' + k, 'POST', fd); if (bot && bot.id === owner) { if (d.url) URL.revokeObjectURL(d.url); saved[k] = r; drafts[k] = fresh(k); } toast($t('已保存')); rpBusy = false; if (bot && bot.id === owner) drawReply(); }
     catch (e) { rpBusy = false; if (bot && bot.id === owner) { drawReplyState(); $('rpErr').textContent = e.message; $('rpErr').hidden = false; } }
@@ -475,11 +544,11 @@
 
   // ================= 消息 =================
   let editing = null, imageFile = null, imageUrl = '', busy = false;
-  // 自定义表情 <ce:ID> 发送后是一个表情，预览和计数都按表情算
-  const shown = (s) => s.trim().replace(/[<＜]\s*ce\s*[:：]\s*\d+\s*[>＞]/gi, '🙂');
+  let keys = []; const msgKeys = buttonEditor($('msgButtons'), () => drawForm());
   const media = (n) => '/media/' + encodeURIComponent(n);
-  const dirty = () => !!bot && ((!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || KINDS.some(rpChanged));
-  const loadMessages = guard(async () => { messages = await b('messages'); drawMessages(); drawSetup(); });
+  const msgDirty = () => (!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || !sameRows(keys, editing ? editing.buttons : []);
+  const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged));
+  const loadMessages = guard(async () => { const [list] = await Promise.all([b('messages'), loadEmoji()]); messages = list; drawMessages(); drawForm(); drawSetup(); });
   function drawSetup() {
     const reach = subs > 0 || chats.length > 0, steps = [[reach, $t('连接频道或群组'), $t('把 bot 加进去，或让用户向它发送 /start。'), $t('去连接'), () => { location.hash = url(bot.id, 'chats'); }],
       [messages.length > 0, $t('写第一条消息'), $t('在下方输入文案，可以加图片。'), $t('开始写'), () => { $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); }],
@@ -492,10 +561,12 @@
     $('msgList').replaceChildren(...messages.map((m) => {
       const c = el('article', { className: 'card msg' + (editing && editing.id === m.id ? ' on' : '') });
       if (m.image) c.append(el('a', { className: 'pic', href: media(m.image), target: '_blank' }, el('img', { src: media(m.image), alt: $t('消息配图'), loading: 'lazy' })));
-      const long = m.text.length > 260 || m.text.split('\n').length > 6, body = el('div', { className: 'body' + (long ? ' long' : ''), textContent: m.text }), t = el('div', { className: 'txt' }, body);
+      const long = m.text.length > 260 || m.text.split('\n').length > 6, body = el('div', { className: 'body' + (long ? ' long' : '') }), t = el('div', { className: 'txt' }, body);
+      rich(body, m.text);
       if (long) { const more = el('button', { className: 'plain more', textContent: $t('展开全文'), onclick: () => { more.textContent = body.classList.toggle('long') ? $t('展开全文') : $t('收起'); } }); t.append(more); }
       const own = [...new Set(slots.filter((s) => s.message_id === m.id).map(hhmm))], pool = slots.some((s) => s.message_id === null), uses = el('div', { className: 'uses' });
       if (own.length) uses.append($t('每天 '), el('b', { textContent: own.join($t('、')) }), $t(' 发送{0}', pool ? $t('，也会被随机抽到') : '')); else uses.textContent = pool ? $t('在随机抽选里') : $t('还没有排程用到');
+      if (m.buttons.length) { const k = el('div', { className: 'msgBtns' }); drawKeys(k, m.buttons); t.append(k); }
       t.append(uses); c.append(t, el('div', { className: 'acts' }, el('button', { className: 'plain', textContent: $t('编辑'), onclick: () => startEdit(m) }), el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => delMessage(m) })));
       return c;
     }));
@@ -506,21 +577,21 @@
     $('count').textContent = text.length + ' / ' + max; $('count').className = over ? 'small red' : 'small muted'; $('over').hidden = !over; $('over').textContent = $t('超出 Telegram 上限，请删减。{0}', img ? $t('带图片时最多 1024 字。') : '');
     $('imageLabel').textContent = imageFile ? $t('更换图片') : $t('添加图片（可选）'); $('clearImage').hidden = !imageFile;
     const src = editing ? (editing.image ? media(editing.image) : '') : imageUrl; $('pvImage').hidden = !src; if (src) $('pvImage').src = src; else $('pvImage').removeAttribute('src');
-    $('pvText').textContent = text || $t('文案会显示在这里，换行也会保留。'); $('pvText').className = text ? '' : 'muted';
+    rich($('pvText'), $('draft').value.trim() || $t('文案会显示在这里，换行也会保留。')); drawKeys($('pvBtns'), keys); $('pvText').className = text ? '' : 'muted';
     $('saveBtn').textContent = busy ? $t('正在保存…') : editing ? $t('保存修改') : $t('加入消息'); $('saveBtn').disabled = busy || over || !text;
   }
   function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
-  function resetForm() { editing = null; $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
+  function resetForm() { editing = null; keys = []; msgKeys.set(keys); $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
   async function startEdit(m) {
-    if ($('draft').value.trim() && $('draft').value !== (editing ? editing.text : '') && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
-    setImage(null); editing = m; $('draft').value = m.text; drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
+    if (msgDirty() && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
+    setImage(null); editing = m; $('draft').value = m.text; keys = copyRows(m.buttons); msgKeys.set(keys); drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
   }
   const delMessage = guard(async (m) => { if (!await ask($t('删除这条消息？'), $t('「{0}」删除后无法恢复。', first(m.text)), $t('删除'), true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast($t('已删除')); await loadMessages(); });
   const saveMessage = guard(async () => {
     if ($('saveBtn').disabled) return; busy = true; drawForm(); const was = editing;
     try {
-      if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
-      else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
+      if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text, buttons: cleanRows(keys) }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
+      else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); fd.append('buttons', JSON.stringify(cleanRows(keys))); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
       resetForm(); toast(was ? $t('已保存') : $t('已加入')); await loadMessages();
     } finally { busy = false; drawForm(); }
   });
@@ -675,7 +746,7 @@
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
   $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
-  $('rpAdd').onclick = () => { drafts[rpKind].buttons.push({ text: '', url: '', action: '', join: false }); drawReply(); const l = $('rpButtons').lastChild; if (l) l.querySelector('input').focus(); };
+  $('rpEmo').onclick = () => openEmoji(insertAt($('rpText'))); $('draftEmo').onclick = () => openEmoji(insertAt($('draft'))); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
   $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
   window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });

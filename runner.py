@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """一个 BotRunner 管一个 bot：收指令、排队发送、频道自动转发、读取名字。各 bot 互不影响。"""
 import asyncio
+import html
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHan
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, Message, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -38,23 +39,31 @@ REASONS = (
 CE_PATTERN = re.compile(r"[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]", re.IGNORECASE)
 
 
-def render_text(src: str):
-    """有自定义表情时转成 HTML，否则原样发送。返回 (文字, parse_mode)。"""
+def render_text(src: str, alts: Optional[dict] = None, plain: bool = False):
+    """有自定义表情时转成 HTML，否则原样发送。返回 (文字, parse_mode)。
+    alts：emoji ID → 对应的普通 emoji，显示不了 Premium emoji 的地方会看到它；plain：全部改用普通 emoji。"""
+    alts = alts or {}
+    if plain:
+        return CE_PATTERN.sub(lambda m: alts.get(m.group(1), "🙂"), src or ""), None
     if not CE_PATTERN.search(src or ""):
         return src, None
-    esc = src.replace("&", "&amp;")
     out, last = [], 0
-    clean = lambda s: s.replace("<", "&lt;").replace(">", "&gt;")
-    for m in CE_PATTERN.finditer(esc):
-        out += [clean(esc[last:m.start()]), f'<tg-emoji emoji-id="{m.group(1)}">🙂</tg-emoji>']
+    for m in CE_PATTERN.finditer(src):
+        out += [html.escape(src[last:m.start()], quote=False), f'<tg-emoji emoji-id="{m.group(1)}">{alts.get(m.group(1), "🙂")}</tg-emoji>']
         last = m.end()
-    return "".join(out) + clean(esc[last:]), "HTML"
+    return "".join(out) + html.escape(src[last:], quote=False), "HTML"
 
 
-def keyboard(rows) -> Optional[InlineKeyboardMarkup]:
-    made = [[InlineKeyboardButton(b["text"], url=b["url"]) if b.get("url") else InlineKeyboardButton(b["text"], callback_data=b["action"])
-             for b in row] for row in rows]
-    return InlineKeyboardMarkup(made) if made else None
+def keyboard(rows, plain: bool = False, username: str = "") -> Optional[InlineKeyboardMarkup]:
+    """plain：不带图标和颜色；username：把「订阅」做成链接，这样在群组和频道里也能用。"""
+    def one(b):
+        extra = {} if plain else {k: v for k, v in (("icon_custom_emoji_id", b.get("icon")), ("style", b.get("style"))) if v}
+        if b.get("url"):
+            return InlineKeyboardButton(b["text"], url=b["url"], api_kwargs=extra)
+        if username:
+            return InlineKeyboardButton(b["text"], url=f"https://t.me/{username}?start=subscribe", api_kwargs=extra)
+        return InlineKeyboardButton(b["text"], callback_data=b["action"], api_kwargs=extra)
+    return InlineKeyboardMarkup([[one(b) for b in row] for row in rows]) if rows else None
 
 
 def explain(e: Exception) -> str:
@@ -62,8 +71,12 @@ def explain(e: Exception) -> str:
     return next((zh for en, zh in REASONS if en in text.lower()), text)[:200]
 
 
+FANCY = re.compile(r"emoji|icon|entit|style|button", re.I)
+BAD_BUTTON = re.compile(r"button|keyboard|reply_markup|reply markup", re.I)
+
+
 class AbortSend(Exception):
-    """原帖已删除或禁止转发：对所有人都会失败，立即停止。"""
+    """原帖已删除、按钮不正确等：对所有人都会失败，立即停止。"""
 
 
 class BotRunner:
@@ -215,29 +228,55 @@ class BotRunner:
         with SessionLocal() as db:
             row = db.get(Reply, (self.id, kind))
             if row:
-                return row.text, row.image, json.loads(row.buttons)
+                return row.text.replace("\r\n", "\n"), row.image, json.loads(row.buttons)
             return getattr(db.get(Bot, self.id), kind + "_text"), None, []
+
+    def alts(self) -> dict:
+        with SessionLocal() as db:
+            return {i[0]: i[1] for items in db.scalars(select(EmojiPack.items).where(EmojiPack.bot_id == self.id)) for i in json.loads(items)}
+
+    async def deliver(self, uid: int, c: dict):
+        """发送一条带图片、按钮、Premium emoji 的内容。c 在同一次群发里共用，记住图片 file_id 和是否要降级。"""
+        path = os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None
+        key = "people" if uid > 0 else uid        # 频道不支持时，不能连累个人订阅者
+        fancy = bool(CE_PATTERN.search(c["text"])) or any(b.get("icon") or b.get("style") for row in c["rows"] for b in row)
+        while True:
+            plain = key in c.setdefault("plain", set())
+            text, mode = render_text(c["text"], c["alts"], plain)
+            markup = keyboard(c["rows"], plain, c.get("username", ""))
+            try:
+                if not path or not os.path.exists(path):
+                    m = await self.bot.send_message(uid, text, parse_mode=mode, reply_markup=markup)
+                elif c.get("photo"):
+                    m = await self.bot.send_photo(uid, c["photo"], caption=text, parse_mode=mode, reply_markup=markup)
+                else:
+                    with open(path, "rb") as f:
+                        m = await self.bot.send_photo(uid, f, caption=text, parse_mode=mode, reply_markup=markup)
+                    if m.photo:
+                        c["photo"] = m.photo[-1].file_id
+                break
+            except BadRequest as e:
+                if fancy and not plain and FANCY.search(e.message):     # 不能用 Premium emoji 或颜色：改用普通样式再发一次
+                    logger.warning("bot %s 改用普通样式: %s", self.id, e)
+                    c["plain"].add(key)
+                    continue
+                raise
+        # Telegram 会在不允许时悄悄换成普通 emoji，从返回的内容可以看出来
+        if plain or CE_PATTERN.search(c["text"]) and not any(e.type == "custom_emoji" for e in (*m.entities, *m.caption_entities)):
+            c.setdefault("lost", set()).add("channel" if m.chat.type == "channel" else "chat")
+        return m
 
     async def reply(self, chat_id: int, kind: str):
         text, image, rows = self.reply_content(kind)
-        text, mode = render_text(text)
-        path = os.path.join(config.MEDIA_DIR, image) if image else None
-        if path and not os.path.exists(path):
-            path = None
+        c = {"text": text, "image": image, "rows": rows, "alts": self.alts(), "photo": self._photo_ids.get(image)}
         try:
-            if not path:
-                await self.bot.send_message(chat_id, text, parse_mode=mode, reply_markup=keyboard(rows))
-            elif image in self._photo_ids:
-                await self.bot.send_photo(chat_id, self._photo_ids[image], caption=text, parse_mode=mode, reply_markup=keyboard(rows))
-            else:
-                with open(path, "rb") as f:
-                    m = await self.bot.send_photo(chat_id, f, caption=text, parse_mode=mode, reply_markup=keyboard(rows))
-                if m.photo:
-                    self._photo_ids[image] = m.photo[-1].file_id
+            await self.deliver(chat_id, c)
+            if c["photo"]:
+                self._photo_ids[image] = c["photo"]
         except BadRequest as e:     # 图片或按钮被 Telegram 拒绝：至少把文字发出去
             logger.warning("bot %s 的 %s 回复改发纯文字: %s", self.id, kind, e)
             self._photo_ids.pop(image, None)
-            await self.bot.send_message(chat_id, text, parse_mode=mode)
+            await self.bot.send_message(chat_id, render_text(text, c["alts"], True)[0])
 
     async def on_button(self, update: Update, _):
         q = update.callback_query
@@ -282,7 +321,7 @@ class BotRunner:
             await update.effective_message.reply_text("后台还没有消息")
             return
         try:
-            await self.sender(msg)(update.effective_chat.id)
+            await self.sender(self.content(msg))(update.effective_chat.id)
         except TelegramError as e:
             logger.error("测试发送失败: %s", e)
 
@@ -403,13 +442,15 @@ class BotRunner:
                 uid = e.new_chat_id
             except BadRequest as e:
                 if ABORT.search(e.message):
-                    raise AbortSend(e.message)
+                    raise AbortSend(f"原帖已删除或禁止转发（{e.message}）")
+                if BAD_BUTTON.search(e.message):
+                    raise AbortSend(f"Telegram 不接受这条消息的按钮，请检查链接（{e.message}）")
                 return uid, "failed", explain(e)
             except TelegramError as e:      # 超时等：可能其实已送达，不重发，避免收到两次
                 return uid, "failed", explain(e)
         return uid, "failed", "多次被 Telegram 限流"
 
-    async def run(self, sid: int, targets: List[int], send: Callable[[int], Awaitable]):
+    async def run(self, sid: int, targets: List[int], send: Callable[[int], Awaitable], remark: Optional[Callable[[], str]] = None):
         async with self._lock:
             if sid in self._stops:
                 self._stops.discard(sid)
@@ -430,9 +471,9 @@ class BotRunner:
                         batch = []
                     await asyncio.sleep(SEND_GAP)
                 else:
-                    status, note = "done", ""
+                    status, note = "done", remark() if remark else ""
             except AbortSend as e:
-                status, note = "failed", f"原帖已删除或禁止转发（{e}）"[:255]
+                status, note = "failed", str(e)[:255]
             except Exception as e:
                 logger.exception("发送 %s 出错", sid)
                 status, note = "failed", f"程序出错：{e}"[:255]
@@ -450,33 +491,36 @@ class BotRunner:
             rows = db.scalars(select(Message).where(Message.bot_id == self.id)).all()
             return random.choice(rows) if rows else None
 
-    def sender(self, msg: Message) -> Callable[[int], Awaitable]:
-        text, mode = render_text(msg.text)
-        path = os.path.join(config.MEDIA_DIR, msg.image) if msg.image else None
-        photo = {"id": None}        # 第一次上传后改用 file_id，不重复上传
+    def content(self, msg: Message) -> dict:
+        with SessionLocal() as db:
+            row = db.get(MessageButtons, msg.id)
+            rows = json.loads(row.buttons) if row else []
+        return {"text": msg.text.replace("\r\n", "\n"), "image": msg.image, "rows": rows, "alts": self.alts(), "username": self.bot.username}
 
+    def sender(self, c: dict) -> Callable[[int], Awaitable]:
         async def send(uid: int):
-            if not path or not os.path.exists(path):
-                m = await self.bot.send_message(uid, text, parse_mode=mode)
-            elif photo["id"]:
-                m = await self.bot.send_photo(uid, photo["id"], caption=text, parse_mode=mode)
-            else:
-                with open(path, "rb") as f:
-                    m = await self.bot.send_photo(uid, f, caption=text, parse_mode=mode)
-                if m.photo:
-                    photo["id"] = m.photo[-1].file_id
+            m = await self.deliver(uid, c)
             if uid < 0:
                 self._own_posts.add((uid, m.message_id))
         return send
+
+    @staticmethod
+    def remark(c: dict) -> str:
+        """发完后写进记录的提醒。"""
+        lost = c.get("lost", set())
+        if "chat" in lost:
+            return "Premium emoji 或按钮样式没有生效，已改用普通样式。请确认 bot 拥有者的 Telegram 账号有 Premium"
+        return "频道不支持 bot 发送 Premium emoji，频道里显示的是普通 emoji" if lost else ""
 
     def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "") -> int:
         """建立记录并在后台发送。"""
         msg = self.pick(message_id)
         people = self.audience(to_users, targets)
         problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg else "没有发送对象" if not people else ""
-        sid = self.create(kind=kind, actor=actor, snippet=msg.text[:200] if msg else "", status="skipped" if problem else "pending", note=problem)
+        sid = self.create(kind=kind, actor=actor, snippet=render_text(msg.text, self.alts(), True)[0][:200] if msg else "", status="skipped" if problem else "pending", note=problem)
         if not problem:
-            self.spawn(self.run(sid, people, self.sender(msg)))
+            c = self.content(msg)
+            self.spawn(self.run(sid, people, self.sender(c), lambda: self.remark(c)))
         return sid
 
     def fire(self, schedule_id: int):
