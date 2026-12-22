@@ -6,7 +6,7 @@ import asyncio
 import logging
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from contextlib import asynccontextmanager
 
@@ -21,7 +21,7 @@ from sqlalchemy import select, func, desc
 
 from telegram.ext import ApplicationBuilder, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram import Update
-from telegram.error import TelegramError
+from telegram.error import BadRequest, RetryAfter, TelegramError
 
 # --- Config & DB ---
 from config import (
@@ -31,7 +31,7 @@ from config import (
     ADMIN_KEY, ADMIN_USER, ADMIN_PASS, SECRET_KEY,
 )
 from db import SessionLocal, init_db
-from models import User, LinkedChat
+from models import User, LinkedChat, UserProfile
 from broadcaster import Broadcaster
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -64,7 +64,29 @@ class UserManagerDB:
             u = db.scalar(select(User).where(User.chat_id == chat_id))
             if u:
                 db.delete(u)
+                profile = db.get(UserProfile, chat_id)
+                if profile:
+                    db.delete(profile)
                 db.commit()
+
+    def save_profile(self, chat_id: int, name: Optional[str], username: Optional[str]):
+        with SessionLocal() as db:
+            p = db.get(UserProfile, chat_id)
+            if not p:
+                p = UserProfile(chat_id=chat_id, name="", username="")
+                db.add(p)
+            if name is not None:        # None = 这次没读到，保留旧名字
+                p.name, p.username = name[:255], (username or "")[:64]
+            p.updated_at = datetime.now(timezone.utc)
+            db.commit()
+
+    def need_profile(self, days: int = 30) -> List[int]:
+        """还没有名字，或名字超过 days 天没更新的订阅者。"""
+        limit = datetime.now(timezone.utc) - timedelta(days=days)
+        with SessionLocal() as db:
+            q = (select(User.chat_id).outerjoin(UserProfile, UserProfile.chat_id == User.chat_id)
+                 .where((UserProfile.chat_id.is_(None)) | (UserProfile.updated_at < limit)))
+            return list(db.scalars(q))
 
     def is_subscribed(self, chat_id: int) -> bool:
         with SessionLocal() as db:
@@ -244,14 +266,42 @@ async def on_group_migrated(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if msg.migrate_to_chat_id:
         broadcaster.migrate(msg.chat.id, msg.migrate_to_chat_id)
 
+def remember_name(chat):
+    """记下名字；失败也不影响订阅。"""
+    try:
+        user_manager.save_profile(chat.id, chat.title or chat.full_name or "", chat.username)
+    except Exception:
+        logger.exception("保存用户名字失败")
+
+async def fill_names():
+    """启动后在后台慢慢补齐旧订阅者的名字，约每秒 5 位。"""
+    ids = user_manager.need_profile()
+    if ids:
+        logger.info(f"开始读取 {len(ids)} 位订阅者的名字")
+    for cid in ids:
+        for _ in range(3):
+            try:
+                remember_name(await telegram_app.bot.get_chat(cid))
+            except RetryAfter as e:
+                await asyncio.sleep(float(e.retry_after) + 1)
+                continue
+            except BadRequest:      # 账号已注销等：记下，30 天内不再查
+                user_manager.save_profile(cid, None, None)
+            except TelegramError as e:
+                logger.warning(f"读取 {cid} 的名字失败: {e}")
+            break
+        await asyncio.sleep(0.2)
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await group_admin_only(update, context):
         return
     chat_id = update.effective_chat.id
     if user_manager.is_subscribed(chat_id):
+        remember_name(update.effective_chat)
         await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
     else:
         user_manager.add(chat_id)
+        remember_name(update.effective_chat)
         await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
 
 async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -433,6 +483,8 @@ ADMIN_HTML = r'''
     th,td{ padding:12px 24px; text-align:left; border-bottom:1px solid #E3EAE7; } thead th{ font-size:14px; font-weight:500; color:var(--muted); }
     tbody th{ font-size:17px; font-weight:700; } tbody tr:last-child > *{ border-bottom:0; } th:last-child,td:last-child{ text-align:right; }
 
+    .who{ display:block; overflow-wrap:anywhere; } .sub{ display:block; font-size:14px; font-weight:500; color:var(--muted); overflow-wrap:anywhere; } .sub a{ color:var(--green); }
+    .pager{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; } .pager select{ width:auto; min-height:44px; padding:6px 10px; }
     dialog{ width:calc(100% - 40px); max-width:440px; border:0; border-radius:16px; padding:28px; color:var(--ink); }
     dialog::backdrop{ background:rgba(9,28,22,.6); } dialog h2{ font-size:22px; margin-bottom:12px; }
     .btns{ display:flex; justify-content:flex-end; gap:8px; margin-top:24px; } .btns button{ min-height:48px; padding:0 20px; }
@@ -536,11 +588,16 @@ ADMIN_HTML = r'''
     <div class="panel" id="p-users" hidden>
       <div class="row" style="align-items:flex-end;gap:16px 24px">
         <div style="flex:1 1 260px"><h1 id="userTitle">订阅用户</h1><p class="muted">每次群发都会发给这里的所有人。</p></div>
-        <div style="flex:0 1 300px"><label class="lab" for="q">查找 Chat ID</label><input type="search" id="q" inputmode="numeric" placeholder="输入部分数字"/></div>
+        <div style="flex:0 1 300px"><label class="lab" for="q">查找用户</label><input type="search" id="q" placeholder="名字、@用户名或 Chat ID"/></div>
         <button id="csv" style="min-height:48px">导出 CSV</button>
       </div>
-      <div class="card scroll"><table><thead><tr><th scope="col">Chat ID</th><th scope="col" id="thTime">订阅时间</th><th scope="col">操作</th></tr></thead><tbody id="userRows"></tbody></table>
+      <div class="card scroll"><table><thead><tr><th scope="col">用户</th><th scope="col" id="thTime">订阅时间</th><th scope="col">操作</th></tr></thead><tbody id="userRows"></tbody></table>
         <p class="empty muted" id="userEmpty" hidden></p></div>
+      <div class="pager" id="pager">
+        <span class="muted" id="pageInfo" role="status"></span>
+        <label class="row" style="gap:8px">每页 <select id="pageSize"><option>20</option><option selected>50</option><option>100</option></select></label>
+        <div class="row" style="flex-wrap:nowrap"><button id="prev">上一页</button><span id="pageNo" style="white-space:nowrap"></span><button id="next">下一页</button></div>
+      </div>
     </div>
   </main>
 
@@ -779,24 +836,37 @@ ADMIN_HTML = r'''
   // ---- 用户 ----
   const local = (u) => u.created_at_local ? u.created_at_local.slice(0, 16).replace('T', ' ') : '';
   const loadUsers = guard(async () => { users = await api('/api/users'); drawUsers(); });
+  let page = 1;
+  const nameOf = (u) => u.name || '（暂无名字）';
   function drawUsers() {
     if (!users) return;
-    const q = $('q').value.trim(), rows = users.filter((u) => String(u.chat_id).includes(q));
+    const q = $('q').value.trim().toLowerCase().replace(/^@/, ''), size = +$('pageSize').value;
+    const rows = users.filter((u) => !q || String(u.chat_id).includes(q) || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
+    const pages = Math.max(1, Math.ceil(rows.length / size)); page = Math.min(Math.max(1, page), pages);
+    const from = (page - 1) * size, shownRows = rows.slice(from, from + size);
     $('userTitle').textContent = users.length + ' 位订阅用户'; $('thTime').textContent = '订阅时间（' + TZ_NAME + '）';
-    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? '没有符合的用户，试试更短的数字。' : '还没有人订阅。用户向 bot 发送 /start 后会出现在这里。';
-    $('userRows').replaceChildren(...rows.map((u) => {
-      const b = el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u.chat_id) }); b.setAttribute('aria-label', '移除 ' + u.chat_id);
-      return el('tr', {}, el('th', { scope: 'row', textContent: u.chat_id }), el('td', { textContent: local(u) || '未知' }), el('td', {}, b));
+    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? '没有符合的用户，换个名字或更短的数字试试。' : '还没有人订阅。用户向 bot 发送 /start 后会出现在这里。';
+    $('pager').hidden = !rows.length;
+    $('pageInfo').textContent = '第 ' + (from + 1) + ' 到 ' + (from + shownRows.length) + ' 位，共 ' + rows.length + ' 位' + (q ? '符合' : '');
+    $('pageNo').textContent = page + ' / ' + pages; $('prev').disabled = page <= 1; $('next').disabled = page >= pages;
+    $('userRows').replaceChildren(...shownRows.map((u) => {
+      const b = el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u) }); b.setAttribute('aria-label', '移除 ' + (u.name || u.chat_id));
+      const sub = el('span', { className: 'sub' });
+      if (/^\w+$/.test(u.username)) sub.append(el('a', { href: 'https://t.me/' + u.username, target: '_blank', rel: 'noopener', textContent: '@' + u.username }), ' · ');
+      sub.append(String(u.chat_id));
+      return el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: nameOf(u) }), sub), el('td', { textContent: local(u) || '未知' }), el('td', {}, b));
     }));
   }
-  const delUser = guard(async (id) => {
-    if (!await ask('移除用户 ' + id + '？', '对方将不再收到群发。除非他自己重新发送 /start，否则无法加回。', '移除用户', true)) return;
-    await api('/api/users/' + id, { method: 'DELETE' }); toast('已移除'); await loadUsers();
+  const turn = (n) => { page += n; drawUsers(); $('userTitle').scrollIntoView({ block: 'center' }); };
+  const delUser = guard(async (u) => {
+    if (!await ask('移除「' + (u.name || u.chat_id) + '」？', '对方将不再收到群发。除非他自己重新发送 /start，否则无法加回。', '移除用户', true)) return;
+    await api('/api/users/' + u.chat_id, { method: 'DELETE' }); toast('已移除'); await loadUsers();
   });
   function exportCsv() {
     if (!users) return;
-    const rows = [['chat_id', 'created_at_utc', 'created_at_local(short)', 'tz'], ...users.map((u) => [u.chat_id, u.created_at || '', local(u), u.tz || ''])];
-    const url = URL.createObjectURL(new Blob([rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    const safe = (s) => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;    // 防止名字被 Excel 当成公式执行
+    const rows = [['chat_id', 'created_at_utc', 'created_at_local(short)', 'tz', 'name', 'username'], ...users.map((u) => [u.chat_id, u.created_at || '', local(u), u.tz || '', safe(u.name), u.username])];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
     el('a', { href: url, download: 'subscribed_users.csv' }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
@@ -806,7 +876,7 @@ ADMIN_HTML = r'''
   $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('time').oninput = drawHint; $('addTime').onclick = () => { const t = picked(); if (t) addSlot(t); };
-  $('q').oninput = drawUsers; $('csv').onclick = exportCsv; $('addChat').onclick = addChat;
+  $('q').oninput = $('pageSize').onchange = () => { page = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportCsv; $('addChat').onclick = addChat;
   window.addEventListener('hashchange', route); setInterval(drawTime, 30000);
   drawForm(); route();
 </script>
@@ -912,6 +982,7 @@ async def lifespan(app: FastAPI):
                     broadcaster.see_chat(await telegram_app.bot.get_chat(cid))
                 except TelegramError as e:
                     logger.warning(f"读取群组 {cid} 失败: {e}")
+        await fill_names()
     broadcaster.spawn(run_bot())
     logger.info("✅ Startup complete: admin + bot running")
 
@@ -1138,22 +1209,22 @@ async def api_list_users(request: Request):
     if not is_logged_in(request):
         raise HTTPException(status_code=401, detail="Unauthorized")
     with SessionLocal() as db:
-        rows = db.execute(select(User.chat_id, User.created_at).order_by(desc(User.created_at))).all()
+        rows = db.execute(
+            select(User.chat_id, User.created_at, UserProfile.name, UserProfile.username)
+            .outerjoin(UserProfile, UserProfile.chat_id == User.chat_id)
+            .order_by(desc(User.created_at), desc(User.id))
+        ).all()
 
     out = []
-    for chat_id, created_at in rows:
-        if created_at is None:
-            out.append({"chat_id": int(chat_id), "created_at": None, "created_at_local": None, "tz": TIMEZONE})
-            continue
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        local_dt = created_at.astimezone(TZ)
-        out.append({
-            "chat_id": int(chat_id),
-            "created_at": created_at.astimezone(timezone.utc).isoformat(),
-            "created_at_local": local_dt.isoformat(),
-            "tz": TIMEZONE
-        })
+    for chat_id, created_at, name, username in rows:
+        item = {"chat_id": int(chat_id), "name": name or "", "username": username or "",
+                "created_at": None, "created_at_local": None, "tz": TIMEZONE}
+        if created_at is not None:
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            item["created_at"] = created_at.astimezone(timezone.utc).isoformat()
+            item["created_at_local"] = created_at.astimezone(TZ).isoformat()
+        out.append(item)
     return out
 
 @app.delete("/api/users/{chat_id}")

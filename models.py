@@ -49,3 +49,13 @@ class Broadcast(Base):
     blocked: Mapped[int]    = mapped_column(Integer, default=0)
     failed: Mapped[int]     = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class UserProfile(Base):
+    """订阅者在 Telegram 的名字。单独一张表，不改动原来的 users 表。"""
+    __tablename__ = "user_profiles"
+
+    chat_id: Mapped[int]  = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    name: Mapped[str]     = mapped_column(String(255), default="")   # 空 = 读取不到
+    username: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
