@@ -4,6 +4,8 @@ import re
 import json
 import asyncio
 import logging
+import secrets
+import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
 from contextlib import asynccontextmanager
@@ -32,6 +34,17 @@ from models import User
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger("daily_sender")
+# httpx 的 INFO 日志会打印含 Bot token 的完整网址，必须关掉
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+# SECRET_KEY 未设置时不再使用公开的默认值，改用临时随机值（重启后需重新登录后台）
+if not SECRET_KEY or SECRET_KEY == "change-me-please":
+    logger.warning("SECRET_KEY 未设置，本次使用临时随机值；请在环境变量中设置")
+    SECRET_KEY = secrets.token_urlsafe(48)
+
+# 上传限制
+ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # Telegram 图片上限 10MB
 
 TZ = pytz.timezone(TIMEZONE)
 
@@ -159,7 +172,10 @@ group_manager    = MessageGroupManager(GROUPS_FILE)
 schedule_manager = ScheduleManager(SCHEDULES_FILE, SCHEDULES_DEFAULT)
 
 telegram_app = None
-scheduler    = AsyncIOScheduler(timezone=TZ)
+scheduler    = AsyncIOScheduler(
+    timezone=TZ,
+    job_defaults={"misfire_grace_time": 300, "coalesce": True},  # 迟到 5 分钟内仍会发送
+)
 
 # ---------------- Custom Emoji（HTML 标签法） ----------------
 # 允许：<ce:123>, ＜ce：123＞, < ce : 123 > 等写法
@@ -198,48 +214,49 @@ def render_text_with_ce(src: str):
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     if user_manager.is_subscribed(chat_id):
-        await update.message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
+        await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
     else:
         user_manager.add(chat_id)
-        await update.message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
+        await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
 
 async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     if user_manager.is_subscribed(chat_id):
         user_manager.remove(chat_id)
-        await update.message.reply_text("✅ You’ve unsubscribed from the MONOAUD Bot. No worries, mate — you can rejoin anytime to catch our latest promos and offers!")
+        await update.effective_message.reply_text("✅ You’ve unsubscribed from the MONOAUD Bot. No worries, mate — you can rejoin anytime to catch our latest promos and offers!")
     else:
-        await update.message.reply_text("❌ G’day mate 👋 You haven’t joined the MONOAUD Bot yet! Subscribe now to get the latest promos, free chips, and hot offers straight to your Telegram. Don’t miss out!")
+        await update.effective_message.reply_text("❌ G’day mate 👋 You haven’t joined the MONOAUD Bot yet! Subscribe now to get the latest promos, free chips, and hot offers straight to your Telegram. Don’t miss out!")
 
 async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("⏳ 正在发送测试消息...")
-    await send_daily_message()
+    await update.effective_message.reply_text("⏳ 正在发送测试消息...")
+    # 只发给执行命令的人；群发请用后台的 Send Random Now
+    await send_daily_message(only_chat_id=update.effective_chat.id)
 
 # 提取一条消息中的 custom_emoji_id（支持回复别人的消息）
 async def cmd_ce_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.message.reply_to_message or update.message
+    msg = update.effective_message.reply_to_message or update.effective_message
     ents = getattr(msg, "entities", []) or getattr(msg, "caption_entities", []) or []
     ids = [getattr(e, "custom_emoji_id", None) for e in ents if getattr(e, "type", None) == "custom_emoji"]
     ids = [x for x in ids if x]
     if ids:
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             "custom_emoji_id:\n" + "\n".join(ids) +
             "\n\n后台文案可写成 <ce:ID> 或 ＜ce：ID＞ 发送这些自定义表情。"
         )
     else:
-        await update.message.reply_text("这条消息里没有 Telegram 自定义表情。")
+        await update.effective_message.reply_text("这条消息里没有 Telegram 自定义表情。")
 
 # 自测：/ce_test <id>
 async def cmd_ce_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
-        await update.message.reply_text("用法：/ce_test <custom_emoji_id>")
+        await update.effective_message.reply_text("用法：/ce_test <custom_emoji_id>")
         return
     ceid = context.args[0].strip()
     html = f'测试 <tg-emoji emoji-id="{ceid}">🙂</tg-emoji> OK'
-    await update.message.reply_text(html, parse_mode="HTML")
+    await update.effective_message.reply_text(html, parse_mode="HTML")
 
 # ---------------- Core sending ----------------
-async def send_daily_message():
+async def send_daily_message(only_chat_id: Optional[int] = None):
     group   = group_manager.random()
     image   = None
     message = None
@@ -256,7 +273,8 @@ async def send_daily_message():
 
     text, parse_mode = render_text_with_ce(message)
 
-    for uid in user_manager.all_chat_ids():
+    targets = [only_chat_id] if only_chat_id is not None else user_manager.all_chat_ids()
+    for uid in targets:
         try:
             if image:
                 with open(image, "rb") as fp:
@@ -281,7 +299,8 @@ def is_logged_in(request: Request) -> bool:
     return request.session.get("auth") == "ok"
 
 def require_admin_header(x_admin_key: Optional[str]):
-    if ADMIN_KEY and x_admin_key != ADMIN_KEY:
+    # 没设 ADMIN_KEY 时一律拒绝（只能登录后台操作）
+    if not ADMIN_KEY or not secrets.compare_digest((x_admin_key or "").encode(), ADMIN_KEY.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 def require_admin_access(request: Request, x_admin_key: Optional[str]):
@@ -510,7 +529,7 @@ ADMIN_HTML = r'''
     fd.append('message',msg);
     const r=await fetch('/api/groups',{method:'POST',body:fd});
     if(r.ok){ flash('Added'); document.getElementById('message').value=''; document.getElementById('image').value=''; loadGroups(); }
-    else{ flash('Add failed'); }
+    else{ const e=await r.json().catch(()=>({})); flash(typeof e.detail==='string'?e.detail:'Add failed'); }
   }
   async function delGroup(idx){
     if(!confirm('Delete this group?')) return;
@@ -714,10 +733,14 @@ async def api_add_group(
     require_admin_access(request, x_admin_key)
     filename = None
     if file:
-        base, ext = os.path.splitext(file.filename or "upload")
-        safe = f"group_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext.lower() or '.jpg'}"
+        ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
+        if ext not in ALLOWED_IMAGE_EXTS:
+            raise HTTPException(status_code=400, detail="Only JPG, PNG or WEBP images")
+        content = await file.read(MAX_IMAGE_BYTES + 1)
+        if len(content) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=400, detail="Image must be 10MB or smaller")
+        safe = f"group_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}{ext}"
         dest = os.path.join(MEDIA_DIR, safe)
-        content = await file.read()
         with open(dest, "wb") as f:
             f.write(content)
         filename = safe
