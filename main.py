@@ -16,7 +16,7 @@ from typing import Dict, Optional, Set
 import pytz
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, desc, func, select
 from starlette.middleware.sessions import SessionMiddleware
@@ -27,7 +27,7 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, Message, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, Send, SendResult, Subscriber, now, utc
 from runner import CE_PATTERN, BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -350,7 +350,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, Schedule, Message, Reply, Chat, Subscriber, AccountBot):
+        for model in (Send, Schedule, MessageButtons, Message, Reply, EmojiPack, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
         db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
         db.delete(row)
@@ -451,8 +451,13 @@ def destination(db, r: BotRunner, payload: dict) -> dict:
 
 
 # ---- 消息 ----
+def lines(text) -> str:
+    """浏览器提交表单时会把换行变成 \\r\\n，统一改回 \\n。"""
+    return str(text or "").replace("\r\n", "\n")
+
+
 def check_text(text) -> str:
-    text = str(text or "").strip()
+    text = lines(text).strip()
     if not text:
         raise HTTPException(400, "请填写文案")
     return text
@@ -471,21 +476,39 @@ async def save_image(file: UploadFile, bot_id: int) -> str:
     return name
 
 
+def check_length(text: str, has_image: bool):
+    size = len(CE_PATTERN.sub("🙂", text).encode("utf-16-le")) // 2      # Telegram 按 UTF-16 计算字数
+    if size > (1024 if has_image else 4096):
+        raise HTTPException(400, "文字超出 Telegram 上限（带图片 1024 字，不带图片 4096 字）")
+
+
+def set_buttons(db, m: Message, rows: list):
+    if rows:
+        db.merge(MessageButtons(message_id=m.id, bot_id=m.bot_id, buttons=json.dumps(rows, ensure_ascii=False)))
+    else:
+        db.execute(delete(MessageButtons).where(MessageButtons.message_id == m.id))
+
+
 @app.get("/api/b/{bot_id}/messages")
 def api_messages(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
         used = dict(db.execute(select(Schedule.message_id, func.count()).where(Schedule.bot_id == r.id).group_by(Schedule.message_id)).all())
-        return [{"id": m.id, "text": m.text, "image": m.image, "used": used.get(m.id, 0)}
+        rows = {x.message_id: json.loads(x.buttons) for x in db.scalars(select(MessageButtons).where(MessageButtons.bot_id == r.id))}
+        return [{"id": m.id, "text": lines(m.text), "image": m.image, "used": used.get(m.id, 0), "buttons": rows.get(m.id, [])}
                 for m in db.scalars(select(Message).where(Message.bot_id == r.id).order_by(Message.id))]
 
 
 @app.post("/api/b/{bot_id}/messages")
-async def api_add_message(text: str = Form(...), file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
-    text, name = check_text(text), None
+async def api_add_message(text: str = Form(...), buttons: str = Form("[]"), file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
+    text, rows, name = check_text(text), clean_buttons(buttons), None
+    check_length(text, bool(file))
     if file:
         name = await save_image(file, r.id)
     with SessionLocal() as db:
-        db.add(Message(bot_id=r.id, text=text, image=name))
+        m = Message(bot_id=r.id, text=text, image=name)
+        db.add(m)
+        db.flush()
+        set_buttons(db, m, rows)
         db.commit()
     return {"ok": True}
 
@@ -494,9 +517,12 @@ async def api_add_message(text: str = Form(...), file: Optional[UploadFile] = Fi
 def api_edit_message(mid: int, payload: dict, r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
         m = own(db, Message, mid, r.id)
-        if payload.get("was") is not None and payload["was"] != m.text:
+        if payload.get("was") is not None and lines(payload["was"]) != lines(m.text):
             raise HTTPException(409, "这条消息刚被别人改过，已刷新，请重新编辑")
         m.text = check_text(payload.get("text"))
+        check_length(m.text, bool(m.image))
+        if isinstance(payload.get("buttons"), list):
+            set_buttons(db, m, clean_buttons(json.dumps(payload["buttons"])))
         db.commit()
     return {"ok": True}
 
@@ -509,6 +535,7 @@ def api_delete_message(mid: int, r: BotRunner = Depends(need_bot)):
         if used:
             raise HTTPException(400, f"有 {used} 个排程指定了这条消息，请先改掉排程")
         image = m.image
+        db.execute(delete(MessageButtons).where(MessageButtons.message_id == mid))
         db.delete(m)
         db.commit()
     if image:
@@ -533,10 +560,16 @@ def clean_link(value) -> str:
 
 
 def clean_buttons(raw: str) -> list:
+    def one(b):
+        out = {"text": str(b["text"]).strip()}
+        out.update({"action": "subscribe"} if b.get("action") == "subscribe" else {"url": clean_link(b.get("url"))})
+        if re.fullmatch(r"\d{5,25}", str(b.get("icon") or "")):
+            out["icon"] = str(b["icon"])
+        if b.get("style") in ("primary", "success", "danger"):
+            out["style"] = b["style"]
+        return out
     try:
-        rows = json.loads(raw)
-        out = [[{"text": str(b["text"]).strip(), "action": "subscribe"} if b.get("action") == "subscribe"
-                else {"text": str(b["text"]).strip(), "url": clean_link(b.get("url"))} for b in row] for row in rows if row]
+        out = [[one(b) for b in row] for row in json.loads(raw) if row]
     except (ValueError, TypeError, KeyError, AttributeError):
         raise HTTPException(400, "按钮格式不正确")
     if any(not 0 < len(b["text"]) <= 64 for row in out for b in row):
@@ -558,12 +591,8 @@ async def api_save_reply(kind: str, text: str = Form(""), buttons: str = Form("[
         raise HTTPException(404, "找不到")
     text, rows = check_text(text), clean_buttons(buttons)
     old = r.reply_content(kind)[1]
+    check_length(text, bool(file or (old and keep_image)))
     image = await save_image(file, r.id) if file else old if keep_image else None
-    size = len(CE_PATTERN.sub("🙂", text).encode("utf-16-le")) // 2      # Telegram 按 UTF-16 计算字数
-    if size > (1024 if image else 4096):
-        if file:
-            drop_image(image)
-        raise HTTPException(400, "文字超出 Telegram 上限（带图片 1024 字，不带图片 4096 字）")
     with SessionLocal() as db:
         db.merge(Reply(bot_id=r.id, kind=kind, text=text, image=image, buttons=json.dumps(rows, ensure_ascii=False)))
         setattr(db.get(Bot, r.id), kind + "_text", text)        # 退回旧版时文字仍然正确
@@ -571,6 +600,81 @@ async def api_save_reply(kind: str, text: str = Form(""), buttons: str = Form("[
     if old and old != image:
         drop_image(old)
     return {"text": text, "image": image, "buttons": rows}
+
+
+# ---- Premium emoji ----
+emoji_slots = asyncio.Semaphore(5)
+
+
+def packs(db, bot_id: int):
+    return db.scalars(select(EmojiPack).where(EmojiPack.bot_id == bot_id).order_by(EmojiPack.title)).all()
+
+
+@app.get("/api/b/{bot_id}/emoji")
+def api_emoji(r: BotRunner = Depends(need_bot)):
+    with SessionLocal() as db:
+        return [{"name": p.name, "title": p.title, "items": [i[:2] for i in json.loads(p.items)]} for p in packs(db, r.id)]
+
+
+@app.post("/api/b/{bot_id}/emoji")
+async def api_add_emoji(payload: dict, r: BotRunner = Depends(need_bot)):
+    """接受 emoji 包链接（t.me/addemoji/xxx）、包名，或单个 emoji ID。"""
+    need_running(r)
+    ref = str(payload.get("ref") or "").strip()
+    try:
+        if re.fullmatch(r"\d{5,25}", ref):
+            found = await r.bot.do_api_request("getCustomEmojiStickers", api_kwargs={"custom_emoji_ids": [ref]})
+            ref = (found[0].get("set_name") or "") if found else ""
+        name = re.sub(r"^(https?://)?(t\.me|telegram\.me)/(addemoji|addstickers)/", "", ref, flags=re.I).split("?")[0].strip("/")
+        if not re.fullmatch(r"[A-Za-z]\w{0,63}", name):
+            raise HTTPException(400, "请贴上 emoji 包的链接，例如 t.me/addemoji/xxx")
+        found = await r.bot.do_api_request("getStickerSet", api_kwargs={"name": name})
+    except TelegramError:
+        raise HTTPException(400, "找不到这个 emoji 包，请检查链接")
+    if found.get("sticker_type") != "custom_emoji":
+        raise HTTPException(400, "这是贴纸包，不是 emoji 包")
+    items = []
+    for x in found["stickers"]:
+        still = not x.get("is_animated") and not x.get("is_video")
+        thumb = (x.get("thumbnail") or {}).get("file_id") or (x["file_id"] if still else "")
+        if x.get("custom_emoji_id"):
+            items.append([x["custom_emoji_id"], x.get("emoji") or "🙂", thumb])
+    with SessionLocal() as db:
+        db.merge(EmojiPack(bot_id=r.id, name=found["name"], title=found["title"][:128], items=json.dumps(items, ensure_ascii=False)))
+        db.commit()
+    return {"ok": True, "title": found["title"]}
+
+
+@app.delete("/api/b/{bot_id}/emoji/{name}")
+def api_delete_emoji(name: str, r: BotRunner = Depends(need_bot)):
+    with SessionLocal() as db:
+        db.execute(delete(EmojiPack).where(EmojiPack.bot_id == r.id, EmojiPack.name == name))
+        db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/b/{bot_id}/emoji/{emoji_id}/image")
+async def api_emoji_image(emoji_id: str, r: BotRunner = Depends(need_bot)):
+    """emoji 的静态预览图。第一次用到时才下载，之后读本地的。"""
+    with SessionLocal() as db:
+        file_id = next((i[2] for p in packs(db, r.id) for i in json.loads(p.items) if i[0] == emoji_id), "")
+    if not file_id:
+        raise HTTPException(404, "没有预览图")
+    path = os.path.join(config.MEDIA_DIR, f"emoji_{emoji_id}")
+    if not os.path.exists(path):
+        need_running(r)
+        try:
+            async with emoji_slots:
+                data = bytes(await (await r.bot.get_file(file_id)).download_as_bytearray())
+        except TelegramError:
+            raise HTTPException(503, "暂时读不到预览图")
+        with open(path + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(path + ".tmp", path)
+    with open(path, "rb") as f:
+        data = f.read()
+    kind = "image/webp" if data[:4] == b"RIFF" else "image/png" if data[:4] == b"\x89PNG" else "image/jpeg"
+    return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=2592000", "X-Content-Type-Options": "nosniff"})
 
 
 # ---- 排程 ----

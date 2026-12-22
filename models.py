@@ -86,6 +86,23 @@ class Message(Base):
     image: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 
+class MessageButtons(Base):
+    """消息的 inline button。单独一张表，不改动 messages。"""
+    __tablename__ = "message_buttons"
+    message_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    bot_id: Mapped[int]     = mapped_column(Integer, index=True)
+    buttons: Mapped[str]    = mapped_column(Text, default="[]")            # 格式同 Reply.buttons
+
+
+class EmojiPack(Base):
+    """后台可以选用的 Premium emoji 包。文件 ID 只对各自的 bot 有效，所以按 bot 存。"""
+    __tablename__ = "emoji_packs"
+    bot_id: Mapped[int]  = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str]    = mapped_column(String(64), primary_key=True)
+    title: Mapped[str]   = mapped_column(String(128), default="")
+    items: Mapped[str]   = mapped_column(Text, default="[]")               # JSON：[[emoji ID, 普通 emoji, 预览图 file_id]]
+
+
 class Schedule(Base):
     __tablename__ = "schedules"
     id: Mapped[int]        = mapped_column(Integer, primary_key=True)
