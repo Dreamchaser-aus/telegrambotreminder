@@ -1,9 +1,132 @@
+# -*- coding: utf-8 -*-
 from datetime import datetime, timezone
 from typing import Optional
-from sqlalchemy import Boolean, Integer, BigInteger, DateTime, String, Text
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
+
 from db import Base
 
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def utc(dt: datetime) -> datetime:
+    """SQLite 读出来不带时区，统一补成 UTC。"""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+# ================= 多 bot 版的表 =================
+class Meta(Base):
+    __tablename__ = "app_meta"
+    key: Mapped[str]   = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class Bot(Base):
+    __tablename__ = "bots"
+    id: Mapped[int]         = mapped_column(Integer, primary_key=True)
+    tg_id: Mapped[int]      = mapped_column(BigInteger, unique=True)       # bot 自己的 Telegram ID
+    name: Mapped[str]       = mapped_column(String(80))                    # 后台显示的品牌名
+    username: Mapped[str]   = mapped_column(String(64), default="")
+    token_enc: Mapped[str]  = mapped_column(Text, default="")              # 加密的 token；空 = 用环境变量 BOT_TOKEN
+    enabled: Mapped[bool]   = mapped_column(Boolean, default=True)
+    start_text: Mapped[str] = mapped_column(Text, default="")
+    stop_text: Mapped[str]  = mapped_column(Text, default="")
+    none_text: Mapped[str]  = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Account(Base):
+    """同事账号。主管理员用环境变量 ADMIN_USER / ADMIN_PASS，不在这里。"""
+    __tablename__ = "accounts"
+    id: Mapped[int]        = mapped_column(Integer, primary_key=True)
+    username: Mapped[str]  = mapped_column(String(64), unique=True)
+    pw_hash: Mapped[str]   = mapped_column(String(255))
+    enabled: Mapped[bool]  = mapped_column(Boolean, default=True)
+    version: Mapped[int]   = mapped_column(Integer, default=1)             # 改密码后 +1，旧登录失效
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AccountBot(Base):
+    __tablename__ = "account_bots"
+    account_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    bot_id: Mapped[int]     = mapped_column(Integer, primary_key=True, autoincrement=False)
+
+
+class Subscriber(Base):
+    __tablename__ = "subscribers"
+    bot_id: Mapped[int]    = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]   = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    name: Mapped[str]      = mapped_column(String(255), default="")
+    username: Mapped[str]  = mapped_column(String(64), default="")         # 没有名字时存原因：!gone / !missing
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Chat(Base):
+    """某个 bot 所在的频道 / 群组。"""
+    __tablename__ = "bot_chats"
+    bot_id: Mapped[int]    = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]   = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    kind: Mapped[str]      = mapped_column(String(10))                     # channel / group
+    title: Mapped[str]     = mapped_column(String(255), default="")
+    active: Mapped[bool]   = mapped_column(Boolean, default=True)
+    to_users: Mapped[bool] = mapped_column(Boolean, default=False)         # 频道新帖自动转给订阅者
+    targets: Mapped[str]   = mapped_column(Text, default="[]")             # 频道新帖自动转给这些群组
+    mode: Mapped[str]      = mapped_column(String(10), default="forward")  # forward / copy
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    id: Mapped[int]     = mapped_column(Integer, primary_key=True)
+    bot_id: Mapped[int] = mapped_column(Integer, index=True)
+    text: Mapped[str]   = mapped_column(Text, default="")
+    image: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+    id: Mapped[int]        = mapped_column(Integer, primary_key=True)
+    bot_id: Mapped[int]    = mapped_column(Integer, index=True)
+    hour: Mapped[int]      = mapped_column(Integer)
+    minute: Mapped[int]    = mapped_column(Integer)
+    message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 空 = 每次随机抽一条
+    to_users: Mapped[bool] = mapped_column(Boolean, default=False)
+    targets: Mapped[str]   = mapped_column(Text, default="[]")             # 群组和频道
+
+
+class Send(Base):
+    __tablename__ = "sends"
+    id: Mapped[int]         = mapped_column(Integer, primary_key=True)
+    bot_id: Mapped[int]     = mapped_column(Integer, index=True)
+    kind: Mapped[str]       = mapped_column(String(10))                    # schedule / manual / channel
+    actor: Mapped[str]      = mapped_column(String(64), default="")        # 手动群发的操作人
+    source_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    source_title: Mapped[str] = mapped_column(String(255), default="")
+    message_ids: Mapped[str]  = mapped_column(Text, default="[]")
+    first_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    album_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    snippet: Mapped[str]    = mapped_column(String(200), default="")
+    status: Mapped[str]     = mapped_column(String(12), default="pending")
+    note: Mapped[str]       = mapped_column(String(255), default="")
+    total: Mapped[int]      = mapped_column(Integer, default=0)
+    sent: Mapped[int]       = mapped_column(Integer, default=0)
+    blocked: Mapped[int]    = mapped_column(Integer, default=0)
+    failed: Mapped[int]     = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SendResult(Base):
+    __tablename__ = "send_results"
+    send_id: Mapped[int]  = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]  = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    result: Mapped[str]   = mapped_column(String(10))
+    reason: Mapped[str]   = mapped_column(String(200), default="")
+
+
+# ================= 单 bot 版的旧表：只在搬迁时读取，不再写入 =================
 class User(Base):
     __tablename__ = "users"
 
