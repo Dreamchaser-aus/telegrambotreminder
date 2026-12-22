@@ -17,7 +17,7 @@ from telegram.ext import ApplicationBuilder, ChatMemberHandler, CommandHandler, 
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, Message, Schedule, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, Message, Meta, Schedule, Send, SendResult, Subscriber, now, utc
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -121,6 +121,7 @@ class BotRunner:
                 self.state, self.error = "running", ""
                 logger.info("✅ bot %s（@%s）已启动", self.id, app.bot.username)
                 self.spawn(self.fill_names())
+                self.spawn(self.sync_avatar())
                 return
             except InvalidToken:
                 self.state, self.error = "error", "token 无效或已重置，请重新填写"
@@ -507,6 +508,44 @@ class BotRunner:
             db.commit()
         for sid, wait in again:
             self.spawn(self.forward(sid, wait))
+
+    # ---------- 头像 ----------
+    async def sync_avatar(self) -> bool:
+        """把 bot 在 Telegram 的头像存一份到后台。返回现在有没有头像；失败时保留原来的。"""
+        key = f"avatar:{self.id}"
+        try:
+            photos = await self.bot.get_user_profile_photos(self.bot.id, limit=1)
+            name = ""
+            if photos.photos:
+                sizes = sorted(photos.photos[0], key=lambda p: p.width)
+                pick = next((p for p in sizes if p.width >= 160), sizes[-1])     # 后台最大只显示 48px，不必下载原图
+                name = f"avatar_{self.id}_{re.sub(r'[^A-Za-z0-9_-]', '', pick.file_unique_id)}.jpg"
+                path = os.path.join(config.MEDIA_DIR, name)
+                if not os.path.exists(path):
+                    # 必须由服务器下载：Telegram 的文件网址里含有 token，不能交给浏览器
+                    data = bytes(await (await self.bot.get_file(pick.file_id)).download_as_bytearray())
+                    if not data.startswith(b"\xff\xd8"):
+                        raise ValueError("头像不是 JPG")
+                    with open(path, "wb") as f:
+                        f.write(data)
+        except (TelegramError, OSError, ValueError) as e:
+            logger.warning("bot %s 同步头像失败: %s", self.id, type(e).__name__)
+            with SessionLocal() as db:
+                return bool(db.get(Meta, key))
+        with SessionLocal() as db:
+            row = db.get(Meta, key)
+            old = row.value if row else ""
+            if name:
+                db.merge(Meta(key=key, value=name))
+            elif row:
+                db.delete(row)
+            db.commit()
+        if old and old != name:
+            try:
+                os.remove(os.path.join(config.MEDIA_DIR, os.path.basename(old)))
+            except OSError:
+                pass
+        return bool(name)
 
     # ---------- 名字 ----------
     def _set_name(self, cid: int, name: str, username: str):

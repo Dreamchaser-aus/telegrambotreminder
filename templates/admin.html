@@ -16,6 +16,7 @@
     .item:hover{ background:var(--ground); } .item[aria-current]{ background:color-mix(in srgb,var(--c,#0062FE) 11%,#fff); font-weight:600; }
     .item span.n{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .face{ flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:8px; background:var(--c,#1C2230); color:#fff; font:700 18px/1 var(--num); }
+    .face.photo{ overflow:hidden; background:#fff; padding:0; } .face img{ display:block; width:100%; height:100%; object-fit:cover; }
     .sideHead{ padding:18px 10px 6px; color:var(--muted); font-size:14px; } #botList{ display:flex; flex-direction:column; gap:2px; } .sideEnd{ margin-top:auto; padding-top:16px; } .sideEnd form{ margin:0; }
     .alert{ flex:none; color:var(--bad); font-size:14px; font-weight:600; } .item .alert.calm{ color:var(--muted); font-weight:400; }
     /* 顶部：换成当前品牌的颜色 */
@@ -198,7 +199,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=1"></script>
+<script src="/static/i18n.js?v=2"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -259,7 +260,13 @@
   // ================= 导航 =================
   const url = (id, p) => '#/' + id + '/' + p;
   async function loadMe() { me = await api('/api/me'); if (bot) bot = me.bots.find((x) => x.id === bot.id) || null; drawHead(); }
-  const face = (x) => { const f = el('span', { className: 'face', textContent: [...x.name][0].toUpperCase() }); f.style.setProperty('--c', x.color); f.setAttribute('aria-hidden', 'true'); return f; };
+  // 有头像就显示头像；没有或载入失败时，显示品牌颜色加首字母
+  function fillFace(f, x) {
+    const letter = () => { f.classList.remove('photo'); f.replaceChildren([...x.name][0].toUpperCase()); };
+    if (!x.avatar) { letter(); return; }
+    f.classList.add('photo'); f.replaceChildren(el('img', { src: media(x.avatar), alt: '', onerror: letter }));
+  }
+  const face = (x) => { const f = el('span', { className: 'face' }); f.style.setProperty('--c', x.color); f.setAttribute('aria-hidden', 'true'); fillFace(f, x); return f; };
   const paint = (c) => document.documentElement.style.setProperty('--brand', c || '#001A55');
   function drawHead() {
     paint(bot && bot.color); document.documentElement.classList.toggle('sys', !bot);
@@ -272,7 +279,7 @@
     const end = $('sideEnd'); end.replaceChildren(); const t = el('a', { className: 'item', href: '#/team' }, el('span', { className: 'n', textContent: $t('同事账号') })); if (view === 'team') t.setAttribute('aria-current', 'page');
     end.append(me.owner ? t : el('button', { className: 'item', textContent: $t('修改我的密码'), onclick: changePassword }), langButton('item'), el('form', { action: '/logout', method: 'post' }, el('button', { className: 'item', textContent: $t('退出（{0}）', me.name) })));
     $('nav').replaceChildren(...(bot ? PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
-    $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; $('topFace').textContent = bot ? [...bot.name][0].toUpperCase() : '';
+    $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; if (bot) fillFace($('topFace'), bot);
     $('topName').textContent = bot ? bot.name : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
     $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = $t('「{0}」{1}{2}{3}', bot.name, stateOf(bot)[0], bot.error ? $t('：{0}', tr(bot.error)) : '', bot.state === 'off' ? $t('，不会发送也不会接收消息') : '');
     document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
@@ -352,7 +359,11 @@
   }
   const editBot = guard(async (x) => {
     const d = await api('/api/bots/' + x.id), name = input('text', d.name), s = area(d.start_text), t = area(d.stop_text), n = area(d.none_text), [color, colorBox] = swatches(x.color), token = input('password', '', $t('不更换请留空'));
-    form($t('设置「{0}」', x.name), '', [field($t('名称'), name), colorBox, field($t('用户发送 /start 时回复'), s), field($t('用户发送 /stop 时回复'), t), field($t('没订阅的人发送 /stop 时回复'), n), field($t('更换 token'), token, $t('只有在 BotFather 重置过 token 时才需要'))], $t('保存'), async () => {
+    const pic = el('div', { className: 'row' }), sync = el('button', { type: 'button', textContent: $t('从 Telegram 更新头像') }), hint = el('span', { className: 'small muted' });
+    const show = (y) => { pic.replaceChildren(face(y), sync, hint); hint.textContent = y.avatar ? '' : $t('这个 bot 还没有头像，可以在 @BotFather 设置'); };
+    sync.disabled = x.state !== 'running'; show(x);
+    sync.onclick = async () => { sync.disabled = true; try { const r = await api('/api/bots/' + x.id + '/avatar', 'POST'); await loadMe(); if (view === 'overview') drawOverview(); show(me.bots.find((y) => y.id === x.id) || x); if (r.avatar) hint.textContent = $t('已更新'); } catch (e) { hint.textContent = e.message; } finally { sync.disabled = false; } };
+    form($t('设置「{0}」', x.name), '', [field($t('名称'), name), el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('头像') }), pic), colorBox, field($t('用户发送 /start 时回复'), s), field($t('用户发送 /stop 时回复'), t), field($t('没订阅的人发送 /stop 时回复'), n), field($t('更换 token'), token, $t('只有在 BotFather 重置过 token 时才需要'))], $t('保存'), async () => {
       const body = { name: name.value, color: color(), start_text: s.value, stop_text: t.value, none_text: n.value }; if (token.value.trim()) body.token = token.value;
       await api('/api/bots/' + x.id, 'PATCH', body); await loadOverview(); toast($t('已保存'));
     });
