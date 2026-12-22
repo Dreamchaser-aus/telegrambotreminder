@@ -7,21 +7,40 @@ import re
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, List, Optional
 
-from sqlalchemy import select, desc
+from sqlalchemy import delete, desc, select
 from telegram.error import BadRequest, ChatMigrated, Forbidden, RetryAfter, TelegramError
 
 from db import SessionLocal
-from models import Broadcast, LinkedChat, User
+from models import Broadcast, BroadcastResult, LinkedChat, User, UserProfile
 
 logger = logging.getLogger("broadcaster")
 
 SEND_GAP = 0.04            # 每条间隔，约每秒 25 条以内（Telegram 建议不超过 30）
+KEEP_DETAILS = 50          # 保留最近多少次的收件名单（和记录页显示的次数一致）
 MAX_POST_AGE = 3600        # 停机后补收到的旧帖子，超过 1 小时就不再转发
 ABORT = re.compile(r"messages? to (be )?(forward|copy|copied)|can't be (forwarded|copied)|protected content|message_id_invalid", re.I)
 
 
 class AbortBroadcast(Exception):
     """原帖已删除或禁止转发：对所有人都会失败，立即停止。"""
+
+
+REASONS = (
+    ("blocked by the user", "用户拉黑了 bot"),
+    ("user is deactivated", "账号已注销"),
+    ("bot was kicked", "bot 被移出"),
+    ("is not a member", "bot 不在里面"),
+    ("chat not found", "Telegram 找不到此用户"),
+    ("initiate conversation", "用户没有和 bot 对话过"),
+    ("not enough rights", "bot 没有发消息的权限"),
+    ("have no rights", "bot 没有发消息的权限"),
+    ("timed out", "网络超时，可能其实已收到"),
+)
+
+
+def explain(e: Exception) -> str:
+    text = str(e)
+    return next((zh for en, zh in REASONS if en in text.lower()), text)[:200]
 
 
 def utc(dt: datetime) -> datetime:
@@ -55,11 +74,43 @@ class Broadcaster:
     def recent(self, limit: int = 50) -> List[dict]:
         with SessionLocal() as db:
             rows = db.scalars(select(Broadcast).order_by(desc(Broadcast.id)).limit(limit)).all()
+            detailed = set(db.scalars(select(BroadcastResult.broadcast_id).distinct()))
             return [{
                 "id": r.id, "kind": r.kind, "source": r.source_title, "snippet": r.snippet,
                 "status": r.status, "note": r.note, "total": r.total, "sent": r.sent,
-                "blocked": r.blocked, "failed": r.failed, "created_at": utc(r.created_at).isoformat(),
+                "blocked": r.blocked, "failed": r.failed, "details": r.id in detailed, "created_at": utc(r.created_at).isoformat(),
             } for r in rows]
+
+    def progress(self, bid: int, counts: dict, results: list):
+        """把人数和这一批的名单一起写入。"""
+        with SessionLocal() as db:
+            row = db.get(Broadcast, bid)
+            for k, v in counts.items():
+                setattr(row, k, v)
+            for uid, result, reason in results:
+                db.merge(BroadcastResult(broadcast_id=bid, chat_id=uid, result=result, reason=reason))
+            db.commit()
+
+    def prune(self):
+        with SessionLocal() as db:
+            keep = db.scalars(select(Broadcast.id).order_by(desc(Broadcast.id)).limit(KEEP_DETAILS)).all()
+            if len(keep) == KEEP_DETAILS:
+                db.execute(delete(BroadcastResult).where(BroadcastResult.broadcast_id < keep[-1]))
+                db.commit()
+
+    def results(self, bid: int) -> List[dict]:
+        with SessionLocal() as db:
+            rows = db.execute(
+                select(BroadcastResult, UserProfile.name, UserProfile.username, LinkedChat.title)
+                .outerjoin(UserProfile, UserProfile.chat_id == BroadcastResult.chat_id)
+                .outerjoin(LinkedChat, LinkedChat.chat_id == BroadcastResult.chat_id)
+                .where(BroadcastResult.broadcast_id == bid)
+                .order_by(BroadcastResult.chat_id)
+            ).all()
+            return [{
+                "chat_id": str(r.chat_id), "result": r.result, "reason": r.reason, "name": name or title or "",
+                "username": username if username and not username.startswith("!") else "",
+            } for r, name, username, title in rows]
 
     def spawn(self, coro):
         task = asyncio.create_task(coro)
@@ -79,16 +130,17 @@ class Broadcaster:
             return True
 
     # ---------- 发送 ----------
-    async def _one(self, uid: int, send: Callable[[int], Awaitable]) -> str:
+    async def _one(self, uid: int, send: Callable[[int], Awaitable]) -> tuple:
+        """返回 (实际 chat_id, 结果, 原因)。"""
         for _ in range(5):
             try:
                 await send(uid)
-                return "sent"
+                return uid, "sent", ""
             except RetryAfter as e:
                 logger.warning("被限流，等待 %s 秒后重试", e.retry_after)
                 await asyncio.sleep(float(e.retry_after) + 1)
-            except Forbidden:
-                return "blocked"
+            except Forbidden as e:
+                return uid, "blocked", explain(e)
             except ChatMigrated as e:
                 self.migrate(uid, e.new_chat_id)
                 uid = e.new_chat_id
@@ -96,12 +148,12 @@ class Broadcaster:
                 if ABORT.search(e.message):
                     raise AbortBroadcast(e.message)
                 logger.error("发送给 %s 失败: %s", uid, e)
-                return "failed"
+                return uid, "failed", explain(e)
             except TelegramError as e:
                 # 超时等网络错误：可能其实已送达，不重发，避免用户收到两次
                 logger.error("发送给 %s 失败: %s", uid, e)
-                return "failed"
-        return "failed"
+                return uid, "failed", explain(e)
+        return uid, "failed", "多次被 Telegram 限流"
 
     async def run(self, bid: int, targets: List[int], send: Callable[[int], Awaitable]):
         async with self._lock:
@@ -109,6 +161,7 @@ class Broadcaster:
                 self._stops.discard(bid)
                 return
             n = {"sent": 0, "blocked": 0, "failed": 0}
+            batch = []
             status, note = "done", ""
             self.save(bid, status="sending", total=len(targets))
             try:
@@ -116,9 +169,12 @@ class Broadcaster:
                     if bid in self._stops:
                         status, note = "stopped", "已手动停止"
                         break
-                    n[await self._one(uid, send)] += 1
+                    item = await self._one(uid, send)
+                    n[item[1]] += 1
+                    batch.append(item)
                     if i % 20 == 0:
-                        self.save(bid, **n)
+                        self.progress(bid, n, batch)
+                        batch = []
                     await asyncio.sleep(SEND_GAP)
             except AbortBroadcast as e:
                 status, note = "failed", f"原帖已删除或禁止转发（{e}）"[:255]
@@ -127,6 +183,11 @@ class Broadcaster:
                 status, note = "failed", f"程序出错：{e}"[:255]
             finally:
                 self._stops.discard(bid)
+                try:
+                    self.progress(bid, n, batch)
+                    self.prune()
+                except Exception:
+                    logger.exception("保存群发 %s 的名单出错", bid)
                 self.save(bid, status=status, note=note, **n)
             logger.info("群发 %s 结束：送达 %s，拉黑 %s，失败 %s", bid, n["sent"], n["blocked"], n["failed"])
 

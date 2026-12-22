@@ -506,6 +506,14 @@ ADMIN_HTML = r'''
     .tag.go{ background:var(--tint); color:#074A38; } .tag.warn{ background:#FCE9C2; color:#6B4500; } .tag.bad{ background:#F7DDD7; color:#8A2513; }
     .log{ padding:18px 24px; display:flex; flex-direction:column; gap:10px; } .log .what{ overflow-wrap:anywhere; }
     .nums{ display:flex; flex-wrap:wrap; gap:4px 24px; font-variant-numeric:tabular-nums; } .nums b{ font-size:20px; font-weight:800; }
+    .num{ min-height:44px; padding:0 14px; font-weight:500; }
+    #who{ max-width:760px; padding:0; overflow:hidden; } #who[open]{ display:flex; flex-direction:column; height:min(760px,calc(100vh - 48px)); height:min(760px,calc(100dvh - 48px)); }
+    #who > *{ padding:0 24px; } #who .top{ padding-top:20px; } #who h2{ margin:0; }
+    .tabs{ display:flex; gap:4px; margin-top:12px; } .tabs button{ flex:1; border:0; background:transparent; padding:0 6px; } .tabs button[aria-pressed=true]{ background:var(--tint); color:#074A38; font-weight:700; }
+    .find{ display:flex; gap:8px; margin:12px 0; } .find input{ min-width:0; flex:1; }
+    #whoList{ flex:1; min-height:0; overflow-y:auto; border-top:1px solid var(--line); border-bottom:1px solid var(--line); overscroll-behavior:contain; }
+    .person{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid #E3EAE7; } .person:last-child{ border-bottom:0; } .person > div{ min-width:0; } .person b{ display:block; overflow-wrap:anywhere; } .why{ text-align:right; flex:0 1 45%; }
+    #who .foot{ padding-top:12px; padding-bottom:16px; }
     .meter{ height:6px; border-radius:3px; background:#DEE6E3; overflow:hidden; } .meter i{ display:block; height:100%; background:var(--green); }
     .slots{ padding:8px 24px; } .slot{ display:flex; align-items:center; gap:20px; padding:16px 0; } .slot + .slot{ border-top:1px solid #DEE6E3; }
     .slot b{ font-size:34px; line-height:1.2; font-weight:800; font-variant-numeric:tabular-nums; } .slot span{ flex:1; }
@@ -535,6 +543,7 @@ ADMIN_HTML = r'''
       .onlyPhone{ display:inline-block; } h1{ font-size:22px; }
       dialog{ width:100%; max-width:100%; margin:auto 0 0; border-radius:20px 20px 0 0; padding:28px 20px 32px; }
       table{ min-width:0; } th,td{ padding:10px 6px 10px 12px; } tbody th{ font-size:15px; } td{ font-size:14px; } td button{ padding:0 8px; }
+      #who{ padding:0; } #who[open]{ height:88vh; height:88dvh; } #who > *{ padding-left:16px; padding-right:16px; } .nums{ gap:8px; }
       .btns{ flex-direction:column-reverse; } #toast{ bottom:96px; }
     }
   </style>
@@ -636,6 +645,14 @@ ADMIN_HTML = r'''
 
   <dialog id="dlg" aria-labelledby="dlgTitle"><h2 id="dlgTitle"></h2><p class="muted" id="dlgBody"></p>
     <div class="btns"><button id="dlgNo">取消</button><button class="primary" id="dlgYes"></button></div></dialog>
+  <dialog id="who" aria-labelledby="whoTitle">
+    <div class="top"><div class="head"><div><h2 id="whoTitle">收件名单</h2><p class="small muted" id="whoSub"></p></div><button id="whoClose">关闭</button></div>
+      <div class="tabs" id="whoTabs"></div>
+      <div class="find"><input type="search" id="whoQ" aria-label="查找用户" placeholder="名字、@用户名或 Chat ID"/><button id="whoCsv" style="min-height:48px">导出 CSV</button></div></div>
+    <div id="whoList"></div>
+    <div class="foot"><div class="pager"><span class="small muted" id="whoInfo" role="status"></span>
+      <div class="row" style="flex-wrap:nowrap"><button id="whoPrev">上一页</button><span id="whoNo" style="white-space:nowrap"></span><button id="whoNext">下一页</button></div></div></div>
+  </dialog>
   <div id="toast" role="status" hidden></div>
 
 <script>
@@ -852,9 +869,10 @@ ADMIN_HTML = r'''
       if (busy) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? '取消' : '停止', onclick: () => stopLog(r) }));
       const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: r.snippet }));
       if (r.total) {
-        const num = (n, t) => el('span', {}, el('b', { textContent: n }), ' ' + t), bar = el('i'); bar.style.width = ((r.sent + r.blocked + r.failed) / r.total * 100) + '%';
+        const num = (n, t, k) => r.details ? el('button', { className: 'num', title: '查看名单', onclick: () => openWho(r, k) }, el('b', { textContent: n }), ' ' + t) : el('span', {}, el('b', { textContent: n }), ' ' + t), bar = el('i'); bar.style.width = ((r.sent + r.blocked + r.failed) / r.total * 100) + '%';
         if (r.status === 'sending') card.append(el('div', { className: 'meter' }, bar));
-        card.append(el('div', { className: 'nums' }, num(r.sent + ' / ' + r.total, '送达'), num(r.blocked, '已拉黑或移除 bot'), num(r.failed, '失败')));
+        card.append(el('div', { className: 'nums' }, num(r.sent + ' / ' + r.total, '送达', 'sent'), num(r.blocked, '已拉黑或移除 bot', 'blocked'), num(r.failed, '失败', 'failed')));
+        card.append(el('p', { className: 'small muted', textContent: r.details ? '点数字可以查看名单' : r.status === 'sending' ? '名单稍后可以查看' : '这次发送没有记录名单' }));
       }
       if (r.note) card.append(el('p', { className: 'small muted', textContent: r.note }));
       return card;
@@ -865,6 +883,45 @@ ADMIN_HTML = r'''
     if (r.status === 'sending' && !await ask('停止这次发送？', '已经发出的无法撤回，还没发的用户不会再收到。', '停止发送', true)) return;
     try { await api('/api/broadcasts/' + r.id + '/stop', { method: 'POST' }); toast('已停止'); } finally { await loadLogs(); }
   });
+
+  // ---- 收件名单弹窗 ----
+  let who = null;     // { r, list, tab, page }
+  const GROUPS = { sent: '送达', blocked: '拉黑或移除', failed: '失败' };
+  const openWho = guard(async (r, tab) => {
+    who = { r, list: await api('/api/broadcasts/' + r.id + '/results'), tab, page: 1 };
+    $('whoQ').value = ''; $('whoSub').textContent = when(r.created_at) + ' · ' + (r.kind === 'channel' ? '频道：' + r.source : r.kind === 'manual' ? '手动群发' : '定时发送');
+    drawWho(); $('who').showModal(); $('whoClose').focus();
+  });
+  // 拼名字、@用户名和 Chat ID，用户页也共用
+  function idLine(u) {
+    const sub = el('span', { className: 'sub' });
+    if (/^\w+$/.test(u.username)) sub.append(el('a', { href: 'https://t.me/' + u.username, target: '_blank', rel: 'noopener', textContent: '@' + u.username }), ' · ');
+    sub.append(String(u.chat_id)); return sub;
+  }
+  const matches = (u, q) => !q || String(u.chat_id).includes(q) || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
+  const clean = (id) => $(id).value.trim().toLowerCase().replace(/^@/, '');
+  function drawWho() {
+    const q = clean('whoQ'), rows = who.list.filter((u) => u.result === who.tab && matches(u, q)), size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
+    who.page = Math.min(Math.max(1, who.page), pages); const from = (who.page - 1) * size;
+    $('whoTabs').replaceChildren(...Object.entries(GROUPS).map(([k, label]) => {
+      const b = el('button', { textContent: label + ' ' + who.list.filter((u) => u.result === k).length, onclick: () => { who.tab = k; who.page = 1; drawWho(); $('whoTabs').querySelector('[aria-pressed=true]').focus(); } });
+      b.setAttribute('aria-pressed', k === who.tab); return b;
+    }));
+    $('whoList').replaceChildren(...(rows.length ? rows.slice(from, from + size).map((u) => {
+      const p = el('div', { className: 'person' }, el('div', {}, el('b', { textContent: u.name || '（暂无名字）' }), idLine(u)));
+      if (u.reason) p.append(el('span', { className: 'small muted why', textContent: u.reason }));
+      return p;
+    }) : [el('p', { className: 'muted', style: 'padding:24px 0', textContent: q ? '没有符合的用户' : '这一项没有人' })]));
+    $('whoList').scrollTop = 0;
+    $('whoInfo').textContent = '共 ' + rows.length + ' 位'; $('whoNo').textContent = who.page + ' / ' + pages;
+    $('whoPrev').disabled = who.page <= 1; $('whoNext').disabled = who.page >= pages;
+  }
+  const saveCsv = (name, rows) => {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    el('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const safe = (s) => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;    // 防止名字被 Excel 当成公式执行
+  const whoCsv = () => saveCsv('broadcast_' + who.r.id + '.csv', [['chat_id', 'name', 'username', 'result', 'reason'], ...who.list.map((u) => [u.chat_id, safe(u.name), u.username, GROUPS[u.result], safe(u.reason)])]);
 
   // ---- 用户 ----
   const local = (u) => u.created_at_local ? u.created_at_local.slice(0, 16).replace('T', ' ') : '';
@@ -884,8 +941,8 @@ ADMIN_HTML = r'''
   const nameOf = (u) => u.name || { gone: '账号已注销', missing: 'Telegram 找不到此用户' }[u.name_state] || '等待读取名字';
   function drawUsers() {
     if (!users) return;
-    const q = $('q').value.trim().toLowerCase().replace(/^@/, ''), size = +$('pageSize').value;
-    const rows = users.filter((u) => !q || String(u.chat_id).includes(q) || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
+    const q = clean('q'), size = +$('pageSize').value;
+    const rows = users.filter((u) => matches(u, q));
     const pages = Math.max(1, Math.ceil(rows.length / size)); page = Math.min(Math.max(1, page), pages);
     const from = (page - 1) * size, shownRows = rows.slice(from, from + size);
     $('userTitle').textContent = users.length + ' 位订阅用户'; $('thTime').textContent = '订阅时间（' + TZ_NAME + '）';
@@ -895,10 +952,7 @@ ADMIN_HTML = r'''
     $('pageNo').textContent = page + ' / ' + pages; $('prev').disabled = page <= 1; $('next').disabled = page >= pages;
     $('userRows').replaceChildren(...shownRows.map((u) => {
       const b = el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u) }); b.setAttribute('aria-label', '移除 ' + (u.name || u.chat_id));
-      const sub = el('span', { className: 'sub' });
-      if (/^\w+$/.test(u.username)) sub.append(el('a', { href: 'https://t.me/' + u.username, target: '_blank', rel: 'noopener', textContent: '@' + u.username }), ' · ');
-      sub.append(String(u.chat_id));
-      return el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: nameOf(u) }), sub), el('td', { textContent: local(u) || '未知' }), el('td', {}, b));
+      return el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: nameOf(u) }), idLine(u)), el('td', { textContent: local(u) || '未知' }), el('td', {}, b));
     }));
   }
   const turn = (n) => { page += n; drawUsers(); $('userTitle').scrollIntoView({ block: 'center' }); };
@@ -908,10 +962,8 @@ ADMIN_HTML = r'''
   });
   function exportCsv() {
     if (!users) return;
-    const safe = (s) => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;    // 防止名字被 Excel 当成公式执行
     const rows = [['chat_id', 'created_at_utc', 'created_at_local(short)', 'tz', 'name', 'username'], ...users.map((u) => [u.chat_id, u.created_at || '', local(u), u.tz || '', safe(u.name), u.username])];
-    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
-    el('a', { href: url, download: 'subscribed_users.csv' }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveCsv('subscribed_users.csv', rows);
   }
 
   // ---- 绑定 ----
@@ -920,7 +972,9 @@ ADMIN_HTML = r'''
   $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('time').oninput = drawHint; $('addTime').onclick = () => { const t = picked(); if (t) addSlot(t); };
-  $('q').oninput = $('pageSize').onchange = () => { page = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportCsv; $('namesBtn').onclick = refreshNames; $('addChat').onclick = addChat;
+  $('q').oninput = $('pageSize').onchange = () => { page = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportCsv; $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv;
+  $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
+  $('namesBtn').onclick = refreshNames; $('addChat').onclick = addChat;
   window.addEventListener('hashchange', route); setInterval(drawTime, 30000);
   drawForm(); route();
 </script>
@@ -1240,6 +1294,11 @@ async def api_leave_chat(chat_id: int, request: Request, x_admin_key: Optional[s
 async def api_broadcasts(request: Request, x_admin_key: Optional[str] = Header(None)):
     require_admin_access(request, x_admin_key)
     return broadcaster.recent()
+
+@app.get("/api/broadcasts/{bid}/results")
+async def api_broadcast_results(bid: int, request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    return broadcaster.results(bid)
 
 @app.post("/api/broadcasts/{bid}/stop")
 async def api_stop_broadcast(bid: int, request: Request, x_admin_key: Optional[str] = Header(None)):
