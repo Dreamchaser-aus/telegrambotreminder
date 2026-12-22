@@ -59,3 +59,13 @@ class UserProfile(Base):
     name: Mapped[str]     = mapped_column(String(255), default="")   # 空 = 读取不到
     username: Mapped[str] = mapped_column(String(64), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class BroadcastResult(Base):
+    """每次群发里每个人的结果。只保留最近 50 次，避免越积越多。"""
+    __tablename__ = "broadcast_results"
+
+    broadcast_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]      = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    result: Mapped[str]       = mapped_column(String(10))               # sent / blocked / failed
+    reason: Mapped[str]       = mapped_column(String(200), default="")
