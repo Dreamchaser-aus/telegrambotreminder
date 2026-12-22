@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Telegram 群发后台</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap"/>
+  <style>
+    :root{ --bg:#EEF2F1; --panel:#fff; --line:#D5DEDA; --edge:#C3CFCA; --field:#8FA099; --ink:#12211C; --muted:#4A5D55;
+           --green:#0A6B50; --deep:#10332A; --tint:#DCEBE5; --sun:#FFC64D; --danger:#A8321B; }
+    *{ box-sizing:border-box; }
+    body{ margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 Manrope,'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }
+    h1,h2,p{ margin:0; } h1{ font-size:26px; line-height:1.3; } h2{ font-size:20px; line-height:1.3; }
+    [hidden]{ display:none !important; }
+    :focus-visible{ outline:3px solid #E09A00; outline-offset:2px; }
+    button,input,select,textarea{ font:inherit; color:var(--ink); }
+    button{ cursor:pointer; white-space:nowrap; min-height:44px; padding:0 14px; border:1px solid var(--edge); border-radius:10px; background:#fff; font-weight:500; }
+    button:hover{ filter:brightness(.95); }
+    button:disabled{ cursor:not-allowed; background:#DDE5E2 !important; color:var(--muted) !important; }
+    .primary{ min-height:48px; padding:0 20px; border:0; background:var(--green); color:#fff; font-weight:700; }
+    .primary.bad{ background:var(--danger); }
+    .plain{ border:0; background:transparent; } .red{ color:var(--danger); }
+    .muted{ color:var(--muted); } .small{ font-size:14px; }
+    .card{ background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+    input[type=time],input[type=search],select,textarea{ display:block; width:100%; min-height:48px; padding:10px 14px; border:1px solid var(--field); border-radius:10px; background:#fff; }
+    textarea{ resize:vertical; } input[type=time]{ min-height:56px; font-size:22px; font-weight:700; }
+    .lab{ display:block; font-weight:500; margin-bottom:6px; }
+
+    header{ background:#fff; border-bottom:1px solid var(--line); }
+    .bar{ max-width:1280px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:32px; }
+    .brand{ font-weight:800; font-size:18px; white-space:nowrap; } .bar form{ margin-left:auto; }
+    nav{ display:flex; gap:4px; }
+    nav a{ padding:9px 16px; border-radius:8px; color:#42544D; font-weight:500; text-decoration:none; text-align:center; }
+    nav a[aria-current]{ background:var(--tint); color:#074A38; font-weight:700; }
+    main{ max-width:1280px; margin:0 auto; padding:24px; }
+    .panel{ display:flex; flex-direction:column; gap:28px; }
+    .cols{ display:flex; flex-wrap:wrap; align-items:flex-start; gap:32px; }
+    .wide{ flex:999 1 480px; min-width:0; } .side{ flex:1 1 360px; min-width:0; padding:24px; display:flex; flex-direction:column; gap:16px; }
+    .stack{ display:flex; flex-direction:column; gap:16px; }
+    .head{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
+
+    .band{ background:var(--deep); color:#fff; border-radius:16px; padding:28px 32px; display:flex; flex-wrap:wrap; align-items:center; gap:24px 48px; }
+    .next{ font-size:60px; line-height:1.1; font-weight:800; letter-spacing:-.02em; color:var(--sun); }
+    .soft{ color:#B9D0C7; font-size:15px; }
+    .lineBox{ flex:1 1 280px; min-width:0; } .track{ position:relative; height:34px; }
+    .track i{ position:absolute; display:block; }
+    .rail,.past{ left:0; top:15px; height:4px; border-radius:2px; } .rail{ right:0; background:#2F5A4D; } .past{ background:#7FA797; }
+    .dot{ top:9px; width:16px; height:16px; margin-left:-8px; border-radius:50%; border:3px solid var(--sun); background:var(--deep); } .dot.done{ background:var(--sun); }
+    .now{ top:2px; width:2px; height:30px; background:#fff; }
+    .axis{ display:flex; justify-content:space-between; color:#B9D0C7; font-size:13px; }
+    .band .send{ min-height:48px; padding:0 24px; border:0; color:var(--deep); font-weight:700; }
+
+    .msg{ padding:16px; display:flex; flex-wrap:wrap; gap:16px; } .msg.on{ border-color:var(--green); box-shadow:0 0 0 1px var(--green); }
+    .msg img{ width:132px; height:100px; object-fit:cover; border-radius:8px; background:var(--bg); display:block; }
+    .txt{ flex:1 1 220px; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .acts{ display:flex; gap:4px; align-self:flex-start; margin-left:auto; }
+    .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; }
+    .pick span{ display:inline-flex; align-items:center; min-height:44px; padding:0 16px; border:1px solid var(--edge); border-radius:8px; font-weight:500; cursor:pointer; }
+    .pick input:focus-visible + span{ outline:3px solid #E09A00; outline-offset:2px; }
+    .chat{ background:#CFE0E6; border-radius:10px; padding:20px 16px; }
+    .bubble{ max-width:300px; background:#fff; border-radius:14px 14px 14px 4px; overflow:hidden; }
+    .bubble img{ display:block; width:100%; max-height:220px; object-fit:cover; } .bubble div{ padding:10px 14px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+
+    .chan{ padding:20px 24px; display:flex; flex-direction:column; gap:14px; } .off{ opacity:.65; }
+    .chk{ display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; overflow-wrap:anywhere; } .chk input{ width:20px; height:20px; flex:none; accent-color:var(--green); }
+    .checks{ display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:0 16px; }
+    .tag{ display:inline-block; padding:2px 10px; border-radius:6px; font-size:14px; font-weight:500; background:#E3EAE7; color:#42544D; white-space:nowrap; }
+    .tag.go{ background:var(--tint); color:#074A38; } .tag.warn{ background:#FCE9C2; color:#6B4500; } .tag.bad{ background:#F7DDD7; color:#8A2513; }
+    .log{ padding:18px 24px; display:flex; flex-direction:column; gap:10px; } .log .what{ overflow-wrap:anywhere; }
+    .nums{ display:flex; flex-wrap:wrap; gap:4px 24px; font-variant-numeric:tabular-nums; } .nums b{ font-size:20px; font-weight:800; }
+    .num{ min-height:44px; padding:0 14px; font-weight:500; }
+    #who{ max-width:760px; padding:0; overflow:hidden; } #who[open]{ display:flex; flex-direction:column; height:min(760px,calc(100vh - 48px)); height:min(760px,calc(100dvh - 48px)); }
+    #who > *{ padding:0 24px; } #who .top{ padding-top:20px; } #who h2{ margin:0; }
+    .tabs{ display:flex; gap:4px; margin-top:12px; } .tabs button{ flex:1; border:0; background:transparent; padding:0 6px; } .tabs button[aria-pressed=true]{ background:var(--tint); color:#074A38; font-weight:700; }
+    .find{ display:flex; gap:8px; margin:12px 0; } .find input{ min-width:0; flex:1; }
+    #whoList{ flex:1; min-height:0; overflow-y:auto; border-top:1px solid var(--line); border-bottom:1px solid var(--line); overscroll-behavior:contain; }
+    .person{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid #E3EAE7; } .person:last-child{ border-bottom:0; } .person > div{ min-width:0; } .person b{ display:block; overflow-wrap:anywhere; } .why{ text-align:right; flex:0 1 45%; }
+    #who .foot{ padding-top:12px; padding-bottom:16px; }
+    .meter{ height:6px; border-radius:3px; background:#DEE6E3; overflow:hidden; } .meter i{ display:block; height:100%; background:var(--green); }
+    .slots{ padding:8px 24px; } .slot{ display:flex; align-items:center; gap:20px; padding:16px 0; } .slot + .slot{ border-top:1px solid #DEE6E3; }
+    .slot b{ font-size:34px; line-height:1.2; font-weight:800; font-variant-numeric:tabular-nums; } .slot span{ flex:1; }
+    .empty{ padding:28px 24px; }
+
+    .scroll{ overflow-x:auto; } table{ width:100%; min-width:480px; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; }
+    th,td{ padding:12px 24px; text-align:left; border-bottom:1px solid #E3EAE7; } thead th{ font-size:14px; font-weight:500; color:var(--muted); }
+    tbody th{ font-size:17px; font-weight:700; } tbody tr:last-child > *{ border-bottom:0; } th:last-child,td:last-child{ text-align:right; }
+
+    .who{ display:block; overflow-wrap:anywhere; } .sub{ display:block; font-size:14px; font-weight:500; color:var(--muted); overflow-wrap:anywhere; } .sub a{ color:var(--green); }
+    .pager{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; } .pager select{ width:auto; min-height:44px; padding:6px 10px; }
+    dialog{ width:calc(100% - 40px); max-width:440px; border:0; border-radius:16px; padding:28px; color:var(--ink); }
+    dialog::backdrop{ background:rgba(9,28,22,.6); } dialog h2{ font-size:22px; margin-bottom:12px; }
+    .btns{ display:flex; justify-content:flex-end; gap:8px; margin-top:24px; } .btns button{ min-height:48px; padding:0 20px; }
+    #toast{ position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9; width:max-content; max-width:calc(100% - 32px); background:var(--ink); color:#fff; border-radius:10px; padding:8px 20px; display:flex; align-items:center; gap:8px; min-height:48px; }
+    #toast button{ border:0; background:transparent; color:var(--sun); font-weight:700; }
+    .onlyPhone{ display:none; }
+
+    @media (max-width:720px){
+      body{ padding-bottom:84px; } main{ padding:16px; } .bar{ padding:8px 16px; } .bar form button{ border:0; }
+      nav{ position:fixed; left:0; right:0; bottom:0; z-index:5; background:#fff; border-top:1px solid var(--line); padding:8px 12px calc(12px + env(safe-area-inset-bottom)); }
+      nav a{ flex:1; padding:11px 0; font-size:15px; }
+      .chan,.log{ padding:16px; }
+      .panel{ gap:20px; } .band{ padding:20px; gap:14px; } .band > *{ flex:1 1 100%; } .next{ font-size:52px; }
+      .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } .side{ padding:20px 16px; }
+      .msg img{ width:100%; height:150px; } .msg .pic{ width:100%; } .txt{ flex-basis:100%; }
+      .onlyPhone{ display:inline-block; } h1{ font-size:22px; }
+      dialog{ width:100%; max-width:100%; margin:auto 0 0; border-radius:20px 20px 0 0; padding:28px 20px 32px; }
+      table{ min-width:0; } th,td{ padding:10px 6px 10px 12px; } tbody th{ font-size:15px; } td{ font-size:14px; } td button{ padding:0 8px; }
+      #who{ padding:0; } #who[open]{ height:88vh; height:88dvh; } #who > *{ padding-left:16px; padding-right:16px; } .nums{ gap:8px; }
+      .btns{ flex-direction:column-reverse; } #toast{ bottom:96px; }
+    }
+    /* ---- 多 bot ---- */
+    .bar{ gap:12px 20px; } .bar nav{ flex:1; } .bar form{ margin:0; }
+    .switch{ width:auto; max-width:230px; min-height:44px; padding:6px 10px; font-weight:700; text-overflow:ellipsis; }
+    .menu{ position:relative; margin-left:auto; } .menu > div{ position:absolute; right:0; top:calc(100% + 6px); z-index:8; min-width:190px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:6px; box-shadow:0 8px 24px rgba(18,33,28,.14); }
+    .menu > div a,.menu > div button{ display:block; width:100%; min-height:44px; padding:9px 12px; border:0; border-radius:8px; background:#fff; color:var(--ink); text-align:left; text-decoration:none; font-weight:500; }
+    .menu > div a:hover,.menu > div button:hover{ background:var(--bg); filter:none; }
+    .warnbar{ background:#FCE9C2; color:#6B4500; border-radius:12px; padding:12px 18px; }
+    .bots{ display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:20px; }
+    .botc{ padding:22px 24px; display:flex; flex-direction:column; gap:12px; } .botc h2 a{ color:var(--ink); } .big{ font-size:34px; line-height:1.15; font-weight:800; font-variant-numeric:tabular-nums; }
+    .slot{ flex-wrap:wrap; gap:8px 20px; } .slot .grow{ flex:1 1 220px; min-width:0; } .slot .grow div{ overflow-wrap:anywhere; }
+    .clip{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    fieldset{ border:0; margin:0; padding:0; min-width:0; } legend{ padding:0; }
+    input[type=text],input[type=password]{ display:block; width:100%; min-height:48px; padding:10px 14px; border:1px solid var(--field); border-radius:10px; background:#fff; }
+    #form{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #formFields{ display:flex; flex-direction:column; gap:16px; margin-top:16px; } #form .btns{ position:sticky; bottom:-28px; background:#fff; margin:16px -28px -28px; padding:14px 28px 20px; border-top:1px solid var(--line); }
+    @media (max-width:720px){
+      .brand{ display:none; } .switch{ flex:1; max-width:none; min-width:0; } .bar nav{ flex:none; }
+      #form{ max-height:92dvh; } #form .btns{ margin:16px -20px -32px; padding:14px 20px 24px; bottom:-32px; } body.nonav{ padding-bottom:0; } .slot b{ font-size:28px; }
+    }
+  </style>
+</head>
+<body>
+  <header><div class="bar">
+    <div class="brand">群发后台</div>
+    <select class="switch" id="botSel" aria-label="切换 bot"></select>
+    <nav aria-label="主导航" id="nav"></nav>
+    <div class="menu"><button id="menuBtn" aria-expanded="false" aria-controls="menuBox">菜单</button>
+      <div id="menuBox" hidden></div></div>
+  </div></header>
+
+  <main>
+    <div class="warnbar" id="botWarn" role="alert" style="margin-bottom:20px" hidden></div>
+
+    <div class="panel" id="p-overview" hidden>
+      <div class="head"><div><h1>总览</h1><p class="muted" id="ovNote"></p></div><button class="primary" id="addBot" hidden>新增 bot</button></div>
+      <div class="bots" id="botCards"></div>
+    </div>
+
+    <div class="panel" id="p-team" hidden>
+      <div class="head"><div><h1>同事账号</h1><p class="muted">同事只能看到和操作你勾选的 bot，不能新增 bot 或管理账号。</p></div><button class="primary" id="addAcc">新增同事</button></div>
+      <div class="stack" id="accList"></div>
+    </div>
+
+    <div class="panel" id="p-messages" hidden>
+      <section class="band" aria-label="下一次发送">
+        <div><div class="soft" id="nextDay">下一次发送</div><div class="next" id="nextTime">--:--</div><div id="nextIn"></div></div>
+        <div class="lineBox"><div class="track" id="track" aria-hidden="true"></div>
+          <div class="axis" aria-hidden="true"><span>0 时</span><span>6 时</span><span>12 时</span><span>18 时</span><span>24 时</span></div></div>
+        <button class="send" id="sendBtn">立即群发</button>
+      </section>
+      <div class="cols">
+        <section class="wide stack">
+          <div class="head"><div><h1>消息</h1><p class="muted" id="msgNote">正在读取…</p></div><button class="primary onlyPhone" id="jumpBtn">新增</button></div>
+          <div class="stack" id="msgList"></div>
+        </section>
+        <section class="side card" id="composer">
+          <h2 id="formTitle">新增消息</h2>
+          <div><div class="head"><label class="lab" for="draft">文案</label><span class="small muted" id="count"></span></div>
+            <textarea id="draft" rows="6" placeholder="输入要发送的内容"></textarea><p class="small red" id="over" hidden></p></div>
+          <div class="row" id="imageRow">
+            <label class="pick"><input type="file" id="image" accept="image/jpeg,image/png,image/webp"/><span id="imageLabel">添加图片（可选）</span></label>
+            <button class="plain red" id="clearImage" hidden>移除图片</button><span class="small muted">JPG、PNG、WEBP，10MB 以内</span></div>
+          <div><div class="lab">用户会看到</div><div class="chat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div></div></div>
+          <div class="row"><button class="primary" id="saveBtn" style="flex:1">加入消息</button><button id="cancelBtn" style="min-height:48px" hidden>取消</button></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="panel" id="p-schedules" hidden>
+      <div class="head"><div><h1>排程</h1><p class="muted" id="slotNote">正在读取…</p></div><button class="primary" id="addSlot">新增排程</button></div>
+      <section class="card slots" id="slotList" aria-label="排程列表"></section>
+    </div>
+
+    <div class="panel" id="p-chats" hidden>
+      <div><h1>频道与群组</h1><p class="muted" id="chatNote">正在读取…</p></div>
+      <div class="cols">
+        <div class="wide stack" id="channelList"></div>
+        <div class="side" style="padding:0;gap:20px">
+          <section class="card stack" style="padding:24px">
+            <h2>连接新的</h2>
+            <p><b>频道：</b>把这个 bot 设为管理员，它会自动出现在这里。</p>
+            <p><b>群组：</b>把这个 bot 加进群，它会自动出现在这里。</p>
+            <p class="muted">bot 早就在里面、但这里没显示？在频道发一帖，或在下面填写。</p>
+            <div><label class="lab" for="ref">频道或群组</label><input type="search" id="ref" placeholder="@用户名 或 -100 开头的 ID"/></div>
+            <button class="primary" id="addChat">连接</button>
+          </section>
+          <section class="card" style="padding:20px 24px"><h2 id="groupHead">群组</h2><div id="chatGroups"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-logs" hidden>
+      <div><h1>发送记录</h1><p class="muted">最近 50 次。送达表示 Telegram 已收下，不代表对方看过。</p></div>
+      <div class="stack" id="logList"></div>
+    </div>
+
+    <div class="panel" id="p-users" hidden>
+      <div class="row" style="align-items:flex-end;gap:16px 24px">
+        <div style="flex:1 1 260px"><h1 id="userTitle">订阅用户</h1><p class="muted">向这个 bot 发送过 /start 的人。</p>
+          <div class="row" id="namesRow" hidden><span class="small" id="namesInfo" role="status"></span><button id="namesBtn">重新读取名字</button></div></div>
+        <div style="flex:0 1 300px"><label class="lab" for="q">查找用户</label><input type="search" id="q" placeholder="名字、@用户名或 Chat ID"/></div>
+        <div class="row"><label class="pick"><input type="file" id="importFile" accept=".csv,.txt"/><span style="min-height:48px;border-radius:10px">导入名单</span></label><button id="csv" style="min-height:48px">导出 CSV</button></div>
+      </div>
+      <div class="card scroll"><table><thead><tr><th scope="col">用户</th><th scope="col" id="thTime">订阅时间</th><th scope="col">操作</th></tr></thead><tbody id="userRows"></tbody></table>
+        <p class="empty muted" id="userEmpty" hidden></p></div>
+      <div class="pager" id="pager"><span class="muted" id="pageInfo" role="status"></span>
+        <label class="row" style="gap:8px">每页 <select id="pageSize"><option>20</option><option selected>50</option><option>100</option></select></label>
+        <div class="row" style="flex-wrap:nowrap"><button id="prev">上一页</button><span id="pageNo" style="white-space:nowrap"></span><button id="next">下一页</button></div></div>
+    </div>
+  </main>
+
+  <dialog id="dlg" aria-labelledby="dlgTitle"><h2 id="dlgTitle"></h2><p class="muted" id="dlgBody"></p>
+    <div class="btns"><button id="dlgNo">取消</button><button class="primary" id="dlgYes"></button></div></dialog>
+  <dialog id="form" aria-labelledby="formHead"><h2 id="formHead" style="margin:0"></h2><p class="muted" id="formIntro"></p><div id="formFields"></div><p class="red" id="formErr" role="alert" style="margin-top:12px" hidden></p>
+    <div class="btns"><button id="formNo">取消</button><button class="primary" id="formYes"></button></div></dialog>
+  <dialog id="who" aria-labelledby="whoTitle">
+    <div class="top"><div class="head"><div><h2 id="whoTitle">收件名单</h2><p class="small muted" id="whoSub"></p></div><button id="whoClose">关闭</button></div>
+      <div class="tabs" id="whoTabs"></div>
+      <div class="find"><input type="search" id="whoQ" aria-label="查找用户" placeholder="名字、@用户名或 Chat ID"/><button id="whoCsv" style="min-height:48px">导出 CSV</button></div></div>
+    <div id="whoList"></div>
+    <div class="foot"><div class="pager"><span class="small muted" id="whoInfo" role="status"></span>
+      <div class="row" style="flex-wrap:nowrap"><button id="whoPrev">上一页</button><span id="whoNo" style="white-space:nowrap"></span><button id="whoNext">下一页</button></div></div></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+
+<script>
+  const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? '吉隆坡' : TZ;
+  const PAGES = [['messages', '消息'], ['schedules', '排程'], ['chats', '频道'], ['logs', '记录'], ['users', '用户']];
+  const $ = (id) => document.getElementById(id);
+  // 一律用 textContent 建立元素，避免把文案当成 HTML
+  const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
+  const label = (n, text) => { n.setAttribute('aria-label', text); return n; };
+  const pad = (n) => String(n).padStart(2, '0'), hhmm = (s) => pad(s.hour) + ':' + pad(s.minute), mins = (s) => s.hour * 60 + s.minute;
+  const when = (iso) => new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  const first = (t, n = 40) => { const l = t.trim().split('\n')[0]; return l.length > n ? l.slice(0, n) + '…' : l; };
+
+  let me = null, bot = null, view = '';
+  let messages = [], slots = [], chats = [], subs = 0, users = null;
+
+  // ================= 通用 =================
+  let toastTimer;
+  function toast(text, action, run) {
+    clearTimeout(toastTimer); const t = $('toast'); t.replaceChildren(el('span', { textContent: text }));
+    if (action) t.append(el('button', { textContent: action, onclick: () => { t.hidden = true; run(); } }));
+    t.hidden = false; toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
+  }
+  async function api(path, method, body) {
+    const opt = { method: method || 'GET' };
+    if (body instanceof FormData) opt.body = body; else if (body) { opt.body = JSON.stringify(body); opt.headers = { 'Content-Type': 'application/json' }; }
+    let r; try { r = await fetch(path, opt); } catch (e) { throw new Error('连不上服务器，请重试'); }
+    if (r.status === 401) { location.href = '/login'; throw new Error('登录已过期'); }
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw Object.assign(new Error(typeof e.detail === 'string' ? e.detail : '操作失败，请重试'), { status: r.status }); }
+    return r.json();
+  }
+  // 读取期间如果切换了 bot，就丢掉旧结果，避免把 A 的数据显示在 B
+  const STALE = new Error('stale');
+  async function b(path, method, body) { const id = bot.id, r = await api('/api/b/' + id + '/' + path, method, body); if (!bot || bot.id !== id) throw STALE; return r; }
+  const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { if (e !== STALE) { toast(e.message); console.warn(e); } } };
+  function ask(title, body, yes, bad) {
+    return new Promise((done) => {
+      const d = $('dlg'); $('dlgTitle').textContent = title; $('dlgBody').textContent = body; $('dlgYes').textContent = yes; $('dlgYes').className = bad ? 'primary bad' : 'primary';
+      $('dlgYes').onclick = () => d.close('yes'); $('dlgNo').onclick = () => d.close(''); d.returnValue = ''; d.onclose = () => done(d.returnValue === 'yes'); d.showModal(); $('dlgNo').focus();
+    });
+  }
+  // 表单弹窗：save 出错时留在弹窗里显示原因，不丢掉已填的内容
+  function form(title, intro, fields, yes, save) {
+    $('formHead').textContent = title; $('formIntro').textContent = intro || ''; $('formIntro').hidden = !intro; $('formFields').replaceChildren(...fields); $('formErr').hidden = true;
+    const y = $('formYes'); y.textContent = yes; y.disabled = false; $('formNo').onclick = () => $('form').close();
+    y.onclick = async () => { y.disabled = true; $('formErr').hidden = true; try { await save(); $('form').close(); } catch (e) { $('formErr').textContent = e.message; $('formErr').hidden = false; } finally { y.disabled = false; } };
+    if (!$('form').open) $('form').showModal(); $('form').scrollTop = 0;
+  }
+  let uid = 0;
+  function field(text, input, hint) { input.id = input.id || 'f' + (++uid); const d = el('div', {}, el('label', { className: 'lab', htmlFor: input.id, textContent: text }), input); if (hint) d.append(el('p', { className: 'small muted', textContent: hint })); return d; }
+  const check = (text, on, change) => el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => change(e.target.checked) }), el('span', { textContent: text }));
+  const tag = (text, tone) => el('span', { className: 'tag ' + (tone || ''), textContent: text });
+  const safe = (s) => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;      // 防止名字被 Excel 当成公式执行
+  function saveCsv(name, rows) {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    el('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // ================= 导航 =================
+  const url = (id, p) => '#/' + id + '/' + p;
+  async function loadMe() { me = await api('/api/me'); if (bot) bot = me.bots.find((x) => x.id === bot.id) || null; drawHead(); }
+  function drawHead() {
+    $('botSel').replaceChildren(el('option', { value: '', textContent: '总览（全部 bot）' }), ...me.bots.map((x) => el('option', { value: x.id, textContent: x.name })));
+    $('botSel').value = bot ? bot.id : '';
+    $('nav').replaceChildren(...(bot ? PAGES.map(([p, t]) => { const a = el('a', { href: url(bot.id, p), textContent: t }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
+    $('nav').hidden = !bot; document.body.classList.toggle('nonav', !bot);
+    const box = $('menuBox'); box.replaceChildren(el('a', { href: '#/', textContent: '总览' }));
+    if (me.owner) box.append(el('a', { href: '#/team', textContent: '同事账号' })); else box.append(el('button', { textContent: '修改我的密码', onclick: changePassword }));
+    box.append(el('form', { action: '/logout', method: 'post' }, el('button', { textContent: '退出（' + me.name + '）' })));
+    $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = '「' + bot.name + '」' + stateOf(bot)[0] + (bot.error ? '：' + bot.error : '') + (bot.state === 'off' ? '，不会发送也不会接收消息' : '');
+    document.title = (bot ? bot.name + ' · ' : '') + 'Telegram 群发后台';
+  }
+  const stateOf = (x) => ({ running: ['运行中', 'go'], starting: ['启动中', 'warn'], error: ['出错', 'bad'], off: ['已停用', ''] }[x.state]);
+  function toggleMenu(on) { $('menuBox').hidden = !on; $('menuBtn').setAttribute('aria-expanded', on); }
+  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), logs: () => loadLogs(), users: () => loadUsers() };
+  async function route() {
+    toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close();
+    const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
+    if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
+      if (!await ask('放弃还没保存的内容？', '「' + bot.name + '」正在编辑的文案还没保存。', '放弃并切换', true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
+    }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = '订阅用户'; }
+    view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
+    document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
+    drawHead(); window.scrollTo(0, 0); LOAD[view]();
+  }
+
+  // ================= 总览与 bot 管理 =================
+  let ovTimer;
+  const loadOverview = guard(async () => { clearTimeout(ovTimer); await loadMe(); drawOverview(); if (view === 'overview' && me.bots.some((x) => x.state === 'starting')) ovTimer = setTimeout(loadOverview, 2000); });
+  function drawOverview() {
+    $('addBot').hidden = !me.owner; $('ovNote').textContent = me.bots.length ? me.bots.length + ' 个 bot，共 ' + me.bots.reduce((n, x) => n + x.users, 0) + ' 位订阅者（同一人订阅多个 bot 会重复计算）' : '';
+    $('botCards').replaceChildren(...(me.bots.length ? me.bots.map((x) => {
+      const [t, tone] = stateOf(x), l = x.last;
+      const c = el('article', { className: 'card botc' }, el('div', { className: 'head' }, el('h2', {}, el('a', { href: url(x.id, 'messages'), textContent: x.name })), tag(t, tone)),
+        el('div', { className: 'muted small', textContent: x.username ? '@' + x.username : '还没读到用户名' }), el('div', {}, el('span', { className: 'big', textContent: x.users }), ' 位订阅者'),
+        el('div', { className: 'small muted', textContent: l ? '最近一次：' + when(l.at) + '，送达 ' + l.sent + ' / ' + l.total + (l.blocked ? '，拉黑 ' + l.blocked : '') : '还没有发送过' }),
+        el('div', { className: 'small muted', textContent: x.schedules ? '每天 ' + x.schedules + ' 个排程' : '没有排程' }));
+      if (x.error) c.append(el('p', { className: 'small red', textContent: x.error }));
+      const acts = el('div', { className: 'row' }, el('button', { textContent: '打开', onclick: () => { location.hash = url(x.id, 'messages'); } }));
+      if (me.owner) { acts.append(el('button', { className: 'plain', textContent: '设置', onclick: () => editBot(x) }), el('button', { className: 'plain', textContent: x.enabled ? '停用' : '启用', onclick: () => toggleBot(x) })); if (!x.enabled) acts.append(el('button', { className: 'plain red', textContent: '删除', onclick: () => deleteBot(x) })); }
+      c.append(acts); return c;
+    }) : [el('p', { className: 'card empty muted', textContent: me.owner ? '还没有 bot。点「新增 bot」，填入 BotFather 给的 token。' : '还没有分配 bot 给你，请联系主管理员。' })]));
+  }
+  const input = (type, value, ph) => el('input', { type, value: value || '', placeholder: ph || '', autocomplete: type === 'password' ? 'new-password' : 'off' });
+  const area = (value, rows) => el('textarea', { value, rows: rows || 3 });
+  function addBot() {
+    if (!me.can_add) { toast('请先在 Railway 设置 SECRET_KEY，才能安全保存 token'); return; }
+    const name = input('text', '', '例如品牌名'), token = input('password', '', '123456789:AA…');
+    form('新增 bot', '如果这个 bot 目前在别的程序上运行，请先停掉那边，否则两边会互相抢消息。', [field('名称', name, '只在后台显示'), field('Token', token, '从 @BotFather 复制，保存时会加密')], '新增', async () => {
+      const r = await api('/api/bots', 'POST', { name: name.value, token: token.value }); await loadMe(); location.hash = url(r.id, 'chats'); toast('已新增');
+    });
+  }
+  const editBot = guard(async (x) => {
+    const d = await api('/api/bots/' + x.id), name = input('text', d.name), s = area(d.start_text), t = area(d.stop_text), n = area(d.none_text), token = input('password', '', '不更换请留空');
+    form('设置「' + x.name + '」', '', [field('名称', name), field('用户发送 /start 时回复', s), field('用户发送 /stop 时回复', t), field('没订阅的人发送 /stop 时回复', n), field('更换 token', token, '只有在 BotFather 重置过 token 时才需要')], '保存', async () => {
+      const body = { name: name.value, start_text: s.value, stop_text: t.value, none_text: n.value }; if (token.value.trim()) body.token = token.value;
+      await api('/api/bots/' + x.id, 'PATCH', body); await loadOverview(); toast('已保存');
+    });
+  });
+  const toggleBot = guard(async (x) => {
+    if (x.enabled && !await ask('停用「' + x.name + '」？', '它会停止接收指令、定时发送和自动转发。数据都会保留，随时可以重新启用。', '停用', true)) return;
+    await api('/api/bots/' + x.id, 'PATCH', { enabled: !x.enabled }); await loadOverview();
+  });
+  function deleteBot(x) {
+    const typed = input('text');
+    form('永久删除「' + x.name + '」？', x.users + ' 位订阅者、消息、排程和记录都会删除，无法恢复。建议先到「用户」导出 CSV。', [field('输入名称「' + x.name + '」确认', typed)], '永久删除', async () => {
+      if (typed.value.trim() !== x.name) throw new Error('名称不一致'); await api('/api/bots/' + x.id, 'DELETE'); await loadOverview(); toast('已删除');
+    });
+  }
+
+  // ================= 同事 =================
+  const loadTeam = guard(async () => {
+    const list = await api('/api/accounts'); if (view !== 'team') return;
+    $('accList').replaceChildren(...(list.length ? list.map((a) => el('article', { className: 'card log' },
+      el('div', { className: 'head' }, el('div', { className: 'row' }, el('h2', { textContent: a.username }), a.enabled ? '' : tag('已停用')),
+        el('div', { className: 'row' }, el('button', { textContent: '编辑', onclick: () => editAcc(a) }), el('button', { className: 'plain red', textContent: '删除', onclick: () => delAcc(a) }))),
+      el('p', { className: 'muted', textContent: a.bots.length ? '可管理：' + me.bots.filter((x) => a.bots.includes(x.id)).map((x) => x.name).join('、') : '还没有分配 bot' }))) : [el('p', { className: 'card empty muted', textContent: '还没有同事账号。' })]));
+  });
+  function botPick(chosen) { const s = new Set(chosen); return [s, el('fieldset', {}, el('legend', { className: 'lab', textContent: '可以管理的 bot' }), el('div', { className: 'checks' }, ...me.bots.map((x) => check(x.name, s.has(x.id), (on) => { on ? s.add(x.id) : s.delete(x.id); }))))]; }
+  function addAcc() {
+    const u = input('text', '', '例如 amy'), p = input('password'), [s, box] = botPick([]);
+    form('新增同事', '请用安全的方式把密码交给对方，并提醒他登录后在「菜单」里改掉。', [field('用户名', u, '英文字母、数字或 . _ -'), field('初始密码', p, '至少 10 个字符'), box], '新增', async () => { await api('/api/accounts', 'POST', { username: u.value, password: p.value, bots: [...s] }); await loadTeam(); toast('已新增'); });
+  }
+  function editAcc(a) {
+    const p = input('password', '', '不更改请留空'), [s, box] = botPick(a.bots); let on = a.enabled;
+    form('编辑「' + a.username + '」', '', [box, check('允许登录', on, (v) => { on = v; }), field('重设密码', p, '至少 10 个字符；重设后他需要重新登录')], '保存', async () => { const body = { bots: [...s], enabled: on }; if (p.value) body.password = p.value; await api('/api/accounts/' + a.id, 'PATCH', body); await loadTeam(); toast('已保存'); });
+  }
+  const delAcc = guard(async (a) => { if (!await ask('删除账号「' + a.username + '」？', '他会马上无法使用后台。他做过的发送记录会保留。', '删除', true)) return; await api('/api/accounts/' + a.id, 'DELETE'); await loadTeam(); });
+  function changePassword() {
+    toggleMenu(false); const o = el('input', { type: 'password', autocomplete: 'current-password' }), n = input('password');
+    form('修改我的密码', '', [field('目前的密码', o), field('新密码', n, '至少 10 个字符')], '修改', async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast('密码已修改，其他设备需要重新登录'); });
+  }
+
+  // ================= 消息 =================
+  let editing = null, imageFile = null, imageUrl = '', busy = false;
+  // 自定义表情 <ce:ID> 发送后是一个表情，预览和计数都按表情算
+  const shown = (s) => s.trim().replace(/[<＜]\s*ce\s*[:：]\s*\d+\s*[>＞]/gi, '🙂');
+  const media = (n) => '/media/' + encodeURIComponent(n);
+  const dirty = () => !!bot && !!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '');
+  const loadMessages = guard(async () => { messages = await b('messages'); drawMessages(); });
+  function drawMessages() {
+    $('msgNote').textContent = messages.length ? '共 ' + messages.length + ' 条。排程可以指定其中一条，或每次随机抽一条。' : '还没有消息。先新增一条，再到「排程」设定时间和发送对象。';
+    $('msgList').replaceChildren(...messages.map((m) => {
+      const c = el('article', { className: 'card msg' + (editing && editing.id === m.id ? ' on' : '') });
+      if (m.image) c.append(el('a', { className: 'pic', href: media(m.image), target: '_blank' }, el('img', { src: media(m.image), alt: '消息配图', loading: 'lazy' })));
+      const t = el('div', { className: 'txt', textContent: m.text }); if (m.used) t.append(el('div', { className: 'small muted', textContent: m.used + ' 个排程指定了这条', style: 'margin-top:6px' }));
+      c.append(t, el('div', { className: 'acts' }, el('button', { textContent: '编辑', onclick: () => startEdit(m) }), el('button', { className: 'plain red', textContent: '删除', onclick: () => delMessage(m) })));
+      return c;
+    }));
+  }
+  function drawForm() {
+    const text = shown($('draft').value), img = editing ? !!editing.image : !!imageFile, max = img ? 1024 : 4096, over = text.length > max;
+    $('formTitle').textContent = editing ? '编辑消息' : '新增消息'; $('imageRow').hidden = !!editing; $('cancelBtn').hidden = !editing;
+    $('count').textContent = text.length + ' / ' + max; $('count').className = over ? 'small red' : 'small muted'; $('over').hidden = !over; $('over').textContent = '超出 Telegram 上限，请删减。' + (img ? '带图片时最多 1024 字。' : '');
+    $('imageLabel').textContent = imageFile ? '更换图片' : '添加图片（可选）'; $('clearImage').hidden = !imageFile;
+    const src = editing ? (editing.image ? media(editing.image) : '') : imageUrl; $('pvImage').hidden = !src; if (src) $('pvImage').src = src; else $('pvImage').removeAttribute('src');
+    $('pvText').textContent = text || '文案会显示在这里，换行也会保留。'; $('pvText').className = text ? '' : 'muted';
+    $('saveBtn').textContent = busy ? '正在保存…' : editing ? '保存修改' : '加入消息'; $('saveBtn').disabled = busy || over || !text;
+  }
+  function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
+  function resetForm() { editing = null; $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
+  async function startEdit(m) {
+    if (dirty() && !await ask('放弃还没保存的内容？', '正在编辑的文案会被替换。', '放弃并继续', true)) return;
+    setImage(null); editing = m; $('draft').value = m.text; drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
+  }
+  const delMessage = guard(async (m) => { if (!await ask('删除这条消息？', '「' + first(m.text) + '」删除后无法恢复。', '删除', true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast('已删除'); await loadMessages(); });
+  const saveMessage = guard(async () => {
+    if ($('saveBtn').disabled) return; busy = true; drawForm(); const was = editing;
+    try {
+      if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
+      else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
+      resetForm(); toast(was ? '已保存' : '已加入'); await loadMessages();
+    } finally { busy = false; drawForm(); }
+  });
+
+  // ================= 选择「发什么、发给谁」 =================
+  function destPicker(start) {
+    const s = { message_id: start.message_id ?? null, to_users: !!start.to_users, targets: new Set(start.targets || []) };
+    const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: '每次随机抽一条（共 ' + messages.length + ' 条）' }), ...messages.map((m) => el('option', { value: m.id, textContent: (m.image ? '［图］' : '') + first(m.text, 36) })));
+    sel.value = s.message_id ?? '';
+    const box = el('fieldset', {}, el('legend', { className: 'lab', textContent: '发给谁' }));
+    const live = chats.filter((c) => c.active);
+    const draw = () => {
+      box.replaceChildren(box.firstChild, check('全部个人订阅者（' + subs + ' 位）', s.to_users, (on) => { s.to_users = on; }));
+      for (const [kind, name] of [['channel', '频道'], ['group', '群组']]) {
+        const list = live.filter((c) => c.kind === kind); if (!list.length) continue;
+        const grid = el('div', { className: 'checks' }); if (list.length > 1) grid.append(check('全部' + name, list.every((c) => s.targets.has(c.id)), (on) => { list.forEach((c) => on ? s.targets.add(c.id) : s.targets.delete(c.id)); draw(); }));
+        grid.append(...list.map((c) => check(c.title, s.targets.has(c.id), (on) => { on ? s.targets.add(c.id) : s.targets.delete(c.id); draw(); })));
+        box.append(el('div', { className: 'small muted', textContent: name, style: 'margin-top:8px' }), grid);
+      }
+      if (!live.length) box.append(el('p', { className: 'small muted', textContent: '还没有连接频道或群组，可以到「频道」页连接。' }));
+    };
+    draw();
+    return { state: s, fields: [field('发哪条消息', sel), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets] }) };
+  }
+  const describe = (s) => { const names = s.targets.map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift('个人订阅者（' + subs + ' 位）'); return names.length ? names.join('、') : '没有发送对象，不会发送'; };
+  const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
+  const sendNow = guard(async () => {
+    await refreshAll(); if (!messages.length) { toast('还没有消息，请先新增一条'); return; }
+    const p = destPicker({}), name = bot.name;
+    form('用「' + name + '」立即群发', '发出后无法撤回。', p.fields, '下一步', async () => {
+      const d = p.body(); if (!d.to_users && !d.targets.length) throw new Error('请至少选一个发送对象');
+      const m = messages.find((x) => x.id === d.message_id);
+      if (!await ask('确定用「' + name + '」发送？', '内容：' + (m ? '「' + first(m.text) + '」' : '随机抽一条') + '。发给：' + describe(d) + '。', '确认群发')) throw new Error('还没有发送');
+      await b('sends', 'POST', d); toast('已开始群发', '查看进度', () => { location.hash = url(bot.id, 'logs'); });
+    });
+  });
+
+  // ================= 排程 =================
+  const nowMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':'); return +p[0] * 60 + +p[1]; };
+  function drawTime() {
+    const now = nowMins(), at = (m) => (m / 14.4) + '%', put = (cls, css) => { const i = el('i', { className: cls }); Object.assign(i.style, css); return i; };
+    $('track').replaceChildren(put('rail', {}), put('past', { width: at(now) }), ...slots.map((s) => put(mins(s) <= now ? 'dot done' : 'dot', { left: at(mins(s)) })), put('now', { left: at(now) }));
+    const today = slots.find((s) => mins(s) > now), n = today || slots[0];
+    if (!n) { $('nextDay').textContent = '没有排程'; $('nextTime').textContent = '--:--'; $('nextIn').textContent = '目前不会自动发送'; return; }
+    const wait = mins(n) - now + (today ? 0 : 1440); $('nextDay').textContent = '下一次发送 · ' + (today ? '今天' : '明天'); $('nextTime').textContent = hhmm(n);
+    $('nextIn').textContent = '还有 ' + (wait >= 60 ? Math.floor(wait / 60) + ' 小时 ' : '') + (wait % 60) + ' 分钟（' + TZ_NAME + '时间）';
+  }
+  const loadSlots = guard(async () => { const list = b('schedules'); await refreshAll(); slots = await list; drawSlots(); drawTime(); });
+  function drawSlots() {
+    $('slotNote').textContent = '每天按' + TZ_NAME + '时间发送。每个排程可以发不同的内容到不同的地方。';
+    $('slotList').replaceChildren(...(slots.length ? slots.map((s) => {
+      const m = messages.find((x) => x.id === s.message_id);
+      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('div', { className: 'grow' }, el('div', { className: 'clip', textContent: m ? (m.image ? '［图］' : '') + first(m.text, 80) : '每次随机抽一条' }), el('div', { className: 'small muted', textContent: '发给：' + describe(s) })),
+        el('div', { className: 'row', style: 'gap:4px' }, label(el('button', { textContent: '编辑', onclick: () => editSlot(s) }), '编辑 ' + hhmm(s)), label(el('button', { className: 'plain red', textContent: '删除', onclick: () => delSlot(s) }), '删除 ' + hhmm(s))));
+    }) : [el('p', { className: 'muted', style: 'padding:20px 0', textContent: '没有排程，目前不会自动发送。' })]));
+  }
+  const editSlot = guard(async (s) => {
+    await refreshAll(); const time = el('input', { type: 'time', value: s ? hhmm(s) : '' }), p = destPicker(s || {});
+    form(s ? '编辑排程' : '新增排程', '「' + bot.name + '」每天在这个时间发送（' + TZ_NAME + '时间）。', [field('时间', time), ...p.fields], s ? '保存' : '新增', async () => {
+      const t = /^(\d\d):(\d\d)/.exec(time.value); if (!t) throw new Error('请选择时间');
+      await b('schedules' + (s ? '/' + s.id : ''), s ? 'PATCH' : 'POST', { hour: +t[1], minute: +t[2], ...p.body() }); await loadSlots(); toast('已保存');
+    });
+  });
+  const delSlot = guard(async (s) => {
+    await b('schedules/' + s.id, 'DELETE'); await loadSlots();
+    toast('已删除 ' + hhmm(s), '撤销', guard(async () => { await b('schedules', 'POST', { hour: s.hour, minute: s.minute, message_id: s.message_id, to_users: s.to_users, targets: s.targets }); await loadSlots(); }));
+  });
+
+  // ================= 频道与群组 =================
+  const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
+  const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast('已保存，对之后的新帖子生效'); } finally { await loadChats(); } });
+  const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: '移除', onclick: () => leaveChat(c) }), '移除 ' + c.title);
+  function drawChats(delay) {
+    const chans = chats.filter((c) => c.kind === 'channel'), grps = chats.filter((c) => c.kind === 'group');
+    $('chatNote').textContent = '可以在「排程」里把消息发到这些地方。也可以打开自动转发：你在频道发帖后，bot 会等 ' + delay + ' 秒再转发，期间可以改帖、删帖或在「记录」里取消。';
+    $('channelList').replaceChildren(...(chans.length ? chans.map((c) => {
+      const on = c.to_users || c.targets.length, box = el('fieldset', {}, el('legend', { className: 'lab', textContent: '自动转给这些群组' }));
+      const card = el('article', { className: 'card chan' + (c.active ? '' : ' off') }, el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: c.title }), tag(!c.active ? 'bot 已不在频道里' : on ? '自动转发中' : '未开启自动转发', !c.active ? 'bad' : on ? 'go' : '')), leaveBtn(c)),
+        check('自动转给全部个人订阅者（' + subs + ' 位）', c.to_users, (v) => setChat(c, { to_users: v })));
+      if (grps.length) {
+        const list = el('div', { className: 'checks' }); if (grps.length > 1) list.append(check('全部群组', grps.every((g) => c.targets.includes(g.id)), (v) => setChat(c, { targets: v ? grps.map((g) => g.id) : [] })));
+        list.append(...grps.map((g) => check(g.title + (g.active ? '' : '（bot 已不在群里）'), c.targets.includes(g.id), (v) => setChat(c, { targets: v ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) })))); box.append(list);
+      } else box.append(el('p', { className: 'muted', textContent: '还没有群组。把 bot 加进群后会显示在这里。' }));
+      const sel = el('select', { onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: '显示来自哪个频道（浏览数会一起计算）' }), el('option', { value: 'copy', textContent: '隐藏来源，像 bot 自己发的（不计浏览数）' })); sel.value = c.mode;
+      card.append(box, field('转发方式', sel)); return card;
+    }) : [el('div', { className: 'card empty muted', textContent: '还没有连接频道。把这个 bot 设为频道管理员，就会出现在这里。' })]));
+    $('groupHead').textContent = '群组（' + grps.length + '）';
+    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'head' + (g.active ? '' : ' off') }, el('span', { textContent: g.title + (g.active ? '' : '（bot 已不在群里）'), style: 'overflow-wrap:anywhere' }), leaveBtn(g))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: '还没有群组' })]));
+  }
+  const leaveChat = guard(async (c) => { if (!await ask('移除「' + c.title + '」？', '「' + bot.name + '」会退出这个' + (c.kind === 'channel' ? '频道' : '群组') + '，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', '移除并退出', true)) return; await b('chats/' + c.id, 'DELETE'); toast('已移除'); await loadChats(); });
+  const addChat = guard(async () => { const ref = $('ref').value.trim(); if (!ref) { $('ref').focus(); return; } const r = await b('chats', 'POST', { ref }); $('ref').value = ''; toast('已连接 ' + r.title); await loadChats(); });
+
+  // ================= 记录与名单 =================
+  let logTimer, who = null;
+  const STATUS = { pending: ['等待发送', 'warn'], sending: ['发送中', 'go'], done: ['已完成', 'go'], stopped: ['已停止', ''], interrupted: ['中断', 'bad'], failed: ['失败', 'bad'], skipped: ['没有发送', ''] };
+  const origin = (r) => r.kind === 'channel' ? '频道：' + r.source : r.kind === 'manual' ? '手动群发' + (r.actor ? '（' + r.actor + '）' : '') : '定时发送';
+  const loadLogs = guard(async () => {
+    clearTimeout(logTimer); const rows = await b('sends'); if (view !== 'logs') return;
+    $('logList').replaceChildren(...(rows.length ? rows.map((r) => {
+      const [t, tone] = STATUS[r.status] || [r.status, ''], live = r.status === 'pending' || r.status === 'sending';
+      const head = el('div', { className: 'head' }, el('div', { className: 'row' }, tag(t, tone), el('span', { className: 'muted', textContent: when(r.created_at) + ' · ' + origin(r) })));
+      if (live) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? '取消' : '停止', onclick: () => stopLog(r) }));
+      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: r.snippet }));
+      if (r.total) {
+        const num = (n, s, k) => r.details ? el('button', { className: 'num', title: '查看名单', onclick: () => openWho(r, k) }, el('b', { textContent: n }), ' ' + s) : el('span', {}, el('b', { textContent: n }), ' ' + s);
+        if (r.status === 'sending') { const i = el('i'); i.style.width = ((r.sent + r.blocked + r.failed) / r.total * 100) + '%'; card.append(el('div', { className: 'meter' }, i)); }
+        card.append(el('div', { className: 'nums' }, num(r.sent + ' / ' + r.total, '送达', 'sent'), num(r.blocked, '已拉黑或移除 bot', 'blocked'), num(r.failed, '失败', 'failed')), el('p', { className: 'small muted', textContent: r.details ? '点数字可以查看名单' : r.status === 'sending' ? '名单稍后可以查看' : '这次发送没有记录名单' }));
+      }
+      if (r.note) card.append(el('p', { className: 'small muted', textContent: r.note })); return card;
+    }) : [el('div', { className: 'card empty muted', textContent: '还没有记录。' })]));
+    if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+  });
+  const stopLog = guard(async (r) => { if (r.status === 'sending' && !await ask('停止这次发送？', '已经发出的无法撤回，还没发的不会再收到。', '停止发送', true)) return; try { await b('sends/' + r.id + '/stop', 'POST'); toast('已停止'); } finally { await loadLogs(); } });
+  const GROUPS = { sent: '送达', blocked: '拉黑或移除', failed: '失败' };
+  const openWho = guard(async (r, tab) => { who = { r, list: await b('sends/' + r.id + '/results'), tab, page: 1 }; $('whoQ').value = ''; $('whoSub').textContent = bot.name + ' · ' + when(r.created_at) + ' · ' + origin(r); drawWho(); $('who').showModal(); $('whoClose').focus(); });
+  function idLine(u) { const s = el('span', { className: 'sub' }); if (/^\w+$/.test(u.username)) s.append(el('a', { href: 'https://t.me/' + u.username, target: '_blank', rel: 'noopener', textContent: '@' + u.username }), ' · '); s.append(u.chat_id); return s; }
+  const matches = (u, q) => !q || u.chat_id.includes(q) || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
+  const query = (id) => $(id).value.trim().toLowerCase().replace(/^@/, '');
+  function drawWho() {
+    const q = query('whoQ'), rows = who.list.filter((u) => u.result === who.tab && matches(u, q)), size = 50, pages = Math.max(1, Math.ceil(rows.length / size));
+    who.page = Math.min(Math.max(1, who.page), pages); const from = (who.page - 1) * size;
+    $('whoTabs').replaceChildren(...Object.entries(GROUPS).map(([k, t]) => { const x = el('button', { textContent: t + ' ' + who.list.filter((u) => u.result === k).length, onclick: () => { who.tab = k; who.page = 1; drawWho(); $('whoTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === who.tab); return x; }));
+    $('whoList').replaceChildren(...(rows.length ? rows.slice(from, from + size).map((u) => { const p = el('div', { className: 'person' }, el('div', {}, el('b', { textContent: u.name || '（暂无名字）' }), idLine(u))); if (u.reason) p.append(el('span', { className: 'small muted why', textContent: u.reason })); return p; }) : [el('p', { className: 'muted', style: 'padding:24px 0', textContent: q ? '没有符合的用户' : '这一项没有人' })]));
+    $('whoList').scrollTop = 0; $('whoInfo').textContent = '共 ' + rows.length + ' 位'; $('whoNo').textContent = who.page + ' / ' + pages; $('whoPrev').disabled = who.page <= 1; $('whoNext').disabled = who.page >= pages;
+  }
+  const whoCsv = () => saveCsv('send_' + who.r.id + '.csv', [['chat_id', 'name', 'username', 'result', 'reason'], ...who.list.map((u) => [u.chat_id, safe(u.name), u.username, GROUPS[u.result], safe(u.reason)])]);
+
+  // ================= 用户 =================
+  let userPage = 1, namesTimer;
+  const loadUsers = guard(async () => {
+    clearTimeout(namesTimer); const d = await b('users'), job = d.names; users = d.users; drawUsers();
+    const n = (k) => users.filter((u) => u.state === k).length, todo = n('todo'), missing = n('missing'), gone = n('gone');
+    $('namesRow').hidden = !job.running && !(todo + missing + gone); $('namesBtn').hidden = job.running;
+    $('namesInfo').textContent = job.running ? '正在读取名字：' + job.done + ' / ' + job.total + (job.waiting ? '（Telegram 限速，等待 ' + job.waiting + ' 秒后继续）' : '，会自动更新') : [todo && todo + ' 位还没读取', missing && missing + ' 位 Telegram 找不到', gone && gone + ' 位账号已注销'].filter(Boolean).join('，');
+    if (job.running && view === 'users') namesTimer = setTimeout(loadUsers, 5000);
+  });
+  function drawUsers() {
+    if (!users) return; const q = query('q'), size = +$('pageSize').value, rows = users.filter((u) => matches(u, q)), pages = Math.max(1, Math.ceil(rows.length / size));
+    userPage = Math.min(Math.max(1, userPage), pages); const from = (userPage - 1) * size, part = rows.slice(from, from + size);
+    $('userTitle').textContent = users.length + ' 位订阅用户'; $('thTime').textContent = '订阅时间（' + TZ_NAME + '）';
+    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? '没有符合的用户，换个名字或更短的数字试试。' : '还没有人订阅。用户向 bot 发送 /start 后会出现在这里。';
+    $('pager').hidden = !rows.length; $('pageInfo').textContent = '第 ' + (from + 1) + ' 到 ' + (from + part.length) + ' 位，共 ' + rows.length + ' 位' + (q ? '符合' : ''); $('pageNo').textContent = userPage + ' / ' + pages; $('prev').disabled = userPage <= 1; $('next').disabled = userPage >= pages;
+    $('userRows').replaceChildren(...part.map((u) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'who' + (u.name ? '' : ' muted'), textContent: u.name || { gone: '账号已注销', missing: 'Telegram 找不到此用户' }[u.state] || '等待读取名字' }), idLine(u)), el('td', { textContent: u.local }),
+      el('td', {}, label(el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u) }), '移除 ' + (u.name || u.chat_id))))));
+  }
+  const turn = (n) => { userPage += n; drawUsers(); $('userTitle').scrollIntoView({ block: 'center' }); };
+  const delUser = guard(async (u) => { if (!await ask('移除「' + (u.name || u.chat_id) + '」？', '对方将不再收到「' + bot.name + '」的群发。他可以自己重新发送 /start 加回。', '移除用户', true)) return; await b('users/' + u.chat_id, 'DELETE'); toast('已移除'); await loadUsers(); });
+  const exportUsers = () => users && saveCsv('subscribers_' + bot.id + '.csv', [['chat_id', 'created_at_utc', 'created_at_local', 'tz', 'name', 'username'], ...users.map((u) => [u.chat_id, u.created_at || '', u.local, TZ, safe(u.name), u.username])]);
+  const importUsers = guard(async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const text = await f.text();
+    if (!await ask('把名单导入「' + bot.name + '」？', '只能导入原本就启动过这个 bot 的人；其他 bot 的订阅者收不到这个 bot 的消息。已经在名单里的会跳过。', '导入')) return;
+    const r = await b('users/import', 'POST', { text }); toast('新增 ' + r.added + ' 位，跳过 ' + r.skipped + ' 位'); await loadUsers();
+  });
+  const refreshNames = guard(async () => { await b('names', 'POST'); await loadUsers(); });
+
+  // ================= 绑定 =================
+  $('botSel').onchange = (e) => { location.hash = e.target.value ? url(e.target.value, bot ? view : 'messages') : '#/'; };
+  $('menuBtn').onclick = (e) => { e.stopPropagation(); toggleMenu($('menuBox').hidden); };
+  document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) toggleMenu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menuBox').hidden) { toggleMenu(false); $('menuBtn').focus(); } });
+  $('addBot').onclick = addBot; $('addAcc').onclick = addAcc; $('addSlot').onclick = () => editSlot(null); $('addChat').onclick = addChat; $('sendBtn').onclick = sendNow;
+  $('draft').oninput = drawForm; $('saveBtn').onclick = saveMessage; $('cancelBtn').onclick = resetForm; $('clearImage').onclick = () => { setImage(null); drawForm(); };
+  $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast('图片超过 10MB'); e.target.value = ''; return; } setImage(f); drawForm(); };
+  $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
+  $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
+  $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
+  window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
+  window.addEventListener('hashchange', () => { if (me) route(); }); setInterval(() => { if (bot) drawTime(); }, 30000);
+  guard(async () => { await loadMe(); await route(); })();
+</script>
+</body>
+</html>

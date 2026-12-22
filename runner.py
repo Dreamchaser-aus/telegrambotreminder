@@ -1,0 +1,567 @@
+# -*- coding: utf-8 -*-
+"""一个 BotRunner 管一个 bot：收指令、排队发送、频道自动转发、读取名字。各 bot 互不影响。"""
+import asyncio
+import json
+import logging
+import os
+import random
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Awaitable, Callable, List, Optional
+
+from sqlalchemy import delete, desc, func, select
+from telegram import Update
+from telegram.error import BadRequest, ChatMigrated, Conflict, Forbidden, InvalidToken, RetryAfter, TelegramError
+from telegram.ext import ApplicationBuilder, ChatMemberHandler, CommandHandler, MessageHandler, filters
+
+import config
+from db import SessionLocal
+from models import Bot, Chat, Message, Schedule, Send, SendResult, Subscriber, now, utc
+from security import decrypt
+
+logger = logging.getLogger("runner")
+
+SEND_GAP = 0.04             # 每条间隔；Telegram 建议每个 bot 每秒不超过 30 条
+KEEP_SENDS = 50             # 每个 bot 保留最近多少次的收件名单
+MAX_POST_AGE = 3600         # 停机后补收到的旧帖子，超过 1 小时不再转发
+ABORT = re.compile(r"messages? to (be )?(forward|copy|copied)|can't be (forwarded|copied)|protected content|message_id_invalid", re.I)
+REASONS = (
+    ("blocked by the user", "用户拉黑了 bot"), ("user is deactivated", "账号已注销"),
+    ("bot was kicked", "bot 被移出"), ("is not a member", "bot 不在里面"),
+    ("chat not found", "Telegram 找不到此用户"), ("initiate conversation", "用户没有和 bot 对话过"),
+    ("not enough rights", "bot 没有发消息的权限"), ("have no rights", "bot 没有发消息的权限"),
+    ("need administrator rights", "bot 不是频道管理员"), ("timed out", "网络超时，可能其实已收到"),
+)
+
+# 自定义表情：<ce:123>、＜ce：123＞、< ce : 123 >
+CE_PATTERN = re.compile(r"[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]", re.IGNORECASE)
+
+
+def render_text(src: str):
+    """有自定义表情时转成 HTML，否则原样发送。返回 (文字, parse_mode)。"""
+    if not CE_PATTERN.search(src or ""):
+        return src, None
+    esc = src.replace("&", "&amp;")
+    out, last = [], 0
+    clean = lambda s: s.replace("<", "&lt;").replace(">", "&gt;")
+    for m in CE_PATTERN.finditer(esc):
+        out += [clean(esc[last:m.start()]), f'<tg-emoji emoji-id="{m.group(1)}">🙂</tg-emoji>']
+        last = m.end()
+    return "".join(out) + clean(esc[last:]), "HTML"
+
+
+def explain(e: Exception) -> str:
+    text = str(e)
+    return next((zh for en, zh in REASONS if en in text.lower()), text)[:200]
+
+
+class AbortSend(Exception):
+    """原帖已删除或禁止转发：对所有人都会失败，立即停止。"""
+
+
+class BotRunner:
+    def __init__(self, bot_id: int, delay: int = 60):
+        self.id = bot_id
+        self.delay = max(5, delay)          # 频道发帖后等多久才转发；至少几秒，用来收齐同一相册
+        self.app = None
+        self.state = "off"                  # off / starting / running / error
+        self.error = ""
+        self._conflict_at = 0.0
+        self._lock = asyncio.Lock()         # 同一个 bot 一次只跑一个发送
+        self._tasks = set()
+        self._stops = set()
+        self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
+        self.names = {"running": False, "total": 0, "done": 0, "waiting": 0}
+
+    @property
+    def bot(self):
+        return self.app.bot
+
+    def status(self) -> dict:
+        if self.state == "running" and time.time() - self._conflict_at < 90:
+            return {"state": "error", "error": "同一个 token 正在别处运行，请先停掉旧的程序"}
+        return {"state": self.state, "error": self.error}
+
+    # ---------- 启动 / 停止 ----------
+    def spawn(self, coro):
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    def launch(self):
+        self.state, self.error = "starting", ""
+        self.spawn(self._start())
+
+    async def _start(self):
+        with SessionLocal() as db:
+            row = db.get(Bot, self.id)
+            token = decrypt(row.token_enc) if row.token_enc else config.BOT_TOKEN
+        if not token:
+            self.state, self.error = "error", "读不到 token（SECRET_KEY 可能改过），请重新填写"
+            return
+        while True:
+            app = ApplicationBuilder().token(token).build()
+            for name in ("start", "stop", "test", "ce_ids", "ce_test"):
+                app.add_handler(CommandHandler(name, getattr(self, "cmd_" + name)))
+            app.add_handler(ChatMemberHandler(self.on_membership, ChatMemberHandler.MY_CHAT_MEMBER))
+            app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST & ~filters.StatusUpdate.ALL, self.on_channel_post))
+            app.add_handler(MessageHandler(filters.StatusUpdate.MIGRATE, self.on_migrated))
+            try:
+                await app.initialize()
+                await app.start()
+                self.app = app
+                with SessionLocal() as db:
+                    db.get(Bot, self.id).username = app.bot.username or ""
+                    db.commit()
+                self.resume()
+                await app.updater.start_polling(
+                    allowed_updates=["message", "edited_message", "channel_post", "my_chat_member"], error_callback=self._poll_error)
+                self.state, self.error = "running", ""
+                logger.info("✅ bot %s（@%s）已启动", self.id, app.bot.username)
+                self.spawn(self.fill_names())
+                return
+            except InvalidToken:
+                self.state, self.error = "error", "token 无效或已重置，请重新填写"
+                return
+            except Exception as e:
+                self.state, self.error = "error", "连不上 Telegram，30 秒后自动重试"
+                logger.warning("bot %s 启动失败: %r", self.id, e)
+                self.app = None
+                await self._close(app)
+            await asyncio.sleep(30)
+            self.state = "starting"
+
+    def _poll_error(self, e: TelegramError):
+        if isinstance(e, Conflict):
+            self._conflict_at = time.time()
+        logger.warning("bot %s 收消息出错: %s", self.id, e)
+
+    @staticmethod
+    async def _close(app):
+        for step in (lambda: app.updater.stop() if app.updater.running else None,
+                     lambda: app.stop() if app.running else None, app.shutdown):
+            try:
+                r = step()
+                if r:
+                    await r
+            except Exception as e:
+                logger.warning("关闭 bot 时出错: %r", e)
+
+    async def stop(self):
+        tasks = list(self._tasks)
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        app, self.app = self.app, None
+        if app:
+            await self._close(app)
+        self.state, self.error = "off", ""
+
+    # ---------- 订阅者 ----------
+    def subscribe(self, chat) -> None:
+        with SessionLocal() as db:
+            row = db.get(Subscriber, (self.id, chat.id))
+            if not row:
+                row = Subscriber(bot_id=self.id, chat_id=chat.id)
+                db.add(row)
+            row.name, row.username, row.checked_at = (chat.full_name or "")[:255], (chat.username or "")[:64], now()
+            db.commit()
+
+    def unsubscribe(self, chat_id: int) -> bool:
+        with SessionLocal() as db:
+            n = db.execute(delete(Subscriber).where(Subscriber.bot_id == self.id, Subscriber.chat_id == chat_id)).rowcount
+            db.commit()
+            return bool(n)
+
+    def subscriber_count(self) -> int:
+        with SessionLocal() as db:
+            return db.scalar(select(func.count()).select_from(Subscriber).where(Subscriber.bot_id == self.id)) or 0
+
+    def audience(self, to_users: bool, targets: List[int]) -> List[int]:
+        """频道和群组排前面，只取 bot 还在里面的。"""
+        with SessionLocal() as db:
+            live = set(db.scalars(select(Chat.chat_id).where(Chat.bot_id == self.id, Chat.active.is_(True))))
+            people = db.scalars(select(Subscriber.chat_id).where(Subscriber.bot_id == self.id)).all() if to_users else []
+        return sorted(live & set(targets)) + sorted(people)
+
+    # ---------- 指令 ----------
+    async def _allowed(self, update: Update) -> bool:
+        """私聊放行；群组里只有管理员可以用。"""
+        chat, user, sender = update.effective_chat, update.effective_user, update.effective_message.sender_chat
+        if chat.type == "private":
+            return True
+        self.see_chat(chat)
+        if sender and sender.id == chat.id:     # 匿名管理员
+            return True
+        try:
+            return (await self.bot.get_chat_member(chat.id, user.id)).status in ("creator", "administrator")
+        except TelegramError as e:
+            logger.warning("查询群管理员失败: %s", e)
+            return False
+
+    def _texts(self) -> Bot:
+        with SessionLocal() as db:
+            return db.get(Bot, self.id)
+
+    async def cmd_start(self, update: Update, _):
+        if not await self._allowed(update):
+            return
+        if update.effective_chat.type != "private":
+            await update.effective_message.reply_text("✅ Group connected.")
+            return
+        self.subscribe(update.effective_chat)
+        await update.effective_message.reply_text(self._texts().start_text or "✅ Subscribed.")
+
+    async def cmd_stop(self, update: Update, _):
+        if not await self._allowed(update):
+            return
+        chat = update.effective_chat
+        if chat.type != "private":
+            self.detach(chat.id)
+            await update.effective_message.reply_text("✅ This group will no longer receive messages.")
+            return
+        t = self._texts()
+        ok = self.unsubscribe(chat.id)
+        await update.effective_message.reply_text((t.stop_text or "✅ Unsubscribed.") if ok else (t.none_text or "You are not subscribed."))
+
+    async def cmd_test(self, update: Update, _):
+        if not await self._allowed(update):
+            return
+        msg = self.pick(None)
+        if not msg:
+            await update.effective_message.reply_text("后台还没有消息")
+            return
+        try:
+            await self.sender(msg)(update.effective_chat.id)
+        except TelegramError as e:
+            logger.error("测试发送失败: %s", e)
+
+    async def cmd_ce_ids(self, update: Update, _):
+        msg = update.effective_message.reply_to_message or update.effective_message
+        ids = [e.custom_emoji_id for e in (*msg.entities, *msg.caption_entities) if e.type == "custom_emoji" and e.custom_emoji_id]
+        await update.effective_message.reply_text(
+            "custom_emoji_id:\n" + "\n".join(ids) + "\n\n后台文案可写成 <ce:ID>" if ids else "这条消息里没有 Telegram 自定义表情。")
+
+    async def cmd_ce_test(self, update: Update, context):
+        if not context.args or not context.args[0].isdigit():
+            await update.effective_message.reply_text("用法：/ce_test <custom_emoji_id>")
+            return
+        text, mode = render_text(f"测试 <ce:{context.args[0]}> OK")
+        await update.effective_message.reply_text(text, parse_mode=mode)
+
+    async def on_membership(self, update: Update, _):
+        change = update.my_chat_member
+        if change.chat.type != "private":
+            self.see_chat(change.chat, change.new_chat_member.status not in ("left", "kicked"))
+
+    async def on_migrated(self, update: Update, _):
+        m = update.effective_message
+        if m.migrate_to_chat_id:
+            self.migrate(m.chat.id, m.migrate_to_chat_id)
+
+    async def on_channel_post(self, update: Update, _):
+        self.on_post(update.channel_post)
+
+    # ---------- 频道 / 群组 ----------
+    def see_chat(self, chat, active: bool = True):
+        with SessionLocal() as db:
+            row = db.get(Chat, (self.id, chat.id))
+            if not row:
+                row = Chat(bot_id=self.id, chat_id=chat.id, kind="channel" if chat.type == "channel" else "group", title="")
+                db.add(row)
+            row.title, row.active = (chat.title or row.title or str(chat.id))[:255], active
+            db.commit()
+
+    def _retarget(self, db, change: Callable[[list], list]):
+        for model in (Chat, Schedule):
+            for row in db.scalars(select(model).where(model.bot_id == self.id)):
+                ids = json.loads(row.targets)
+                new = change(ids)
+                if new != ids:
+                    row.targets = json.dumps(new)
+
+    def detach(self, chat_id: int, forget: bool = False):
+        """从所有排程和转发里拿掉；forget=True 时连登记也删除。"""
+        with SessionLocal() as db:
+            self._retarget(db, lambda ids: [x for x in ids if x != chat_id])
+            if forget:
+                db.execute(delete(Chat).where(Chat.bot_id == self.id, Chat.chat_id == chat_id))
+            db.commit()
+
+    def migrate(self, old: int, new: int):
+        """普通群升级为超级群后，ID 会改变。"""
+        with SessionLocal() as db:
+            row = db.get(Chat, (self.id, old))
+            if row:
+                if not db.get(Chat, (self.id, new)):
+                    db.add(Chat(bot_id=self.id, chat_id=new, kind=row.kind, title=row.title))
+                db.delete(row)
+            self._retarget(db, lambda ids: sorted({new if x == old else x for x in ids}) if old in ids else ids)
+            db.commit()
+
+    # ---------- 发送记录 ----------
+    def create(self, **fields) -> int:
+        with SessionLocal() as db:
+            row = Send(bot_id=self.id, **fields)
+            db.add(row)
+            db.commit()
+            return row.id
+
+    def save(self, sid: int, results=(), **fields):
+        with SessionLocal() as db:
+            row = db.get(Send, sid)
+            if not row:
+                return
+            for k, v in fields.items():
+                setattr(row, k, v)
+            for uid, result, reason in results:
+                db.merge(SendResult(send_id=sid, chat_id=uid, result=result, reason=reason))
+            db.commit()
+
+    def prune(self):
+        with SessionLocal() as db:
+            old = db.scalars(select(Send.id).where(Send.bot_id == self.id).order_by(desc(Send.id)).offset(KEEP_SENDS).limit(500)).all()
+            if old:
+                db.execute(delete(SendResult).where(SendResult.send_id.in_(old)))
+                db.commit()
+
+    def cancel(self, sid: int) -> bool:
+        with SessionLocal() as db:
+            row = db.get(Send, sid)
+            if not row or row.bot_id != self.id or row.status not in ("pending", "sending"):
+                return False
+            self._stops.add(sid)
+            if row.status == "pending":
+                row.status, row.note = "stopped", "发送前已取消"
+                db.commit()
+            return True
+
+    # ---------- 发送 ----------
+    async def _one(self, uid: int, send: Callable[[int], Awaitable]) -> tuple:
+        """返回 (实际 chat_id, 结果, 原因)。"""
+        for _ in range(5):
+            try:
+                await send(uid)
+                return uid, "sent", ""
+            except RetryAfter as e:
+                logger.warning("bot %s 被限流，等待 %s 秒", self.id, e.retry_after)
+                await asyncio.sleep(float(e.retry_after) + 1)
+            except Forbidden as e:
+                return uid, "blocked", explain(e)
+            except ChatMigrated as e:
+                self.migrate(uid, e.new_chat_id)
+                uid = e.new_chat_id
+            except BadRequest as e:
+                if ABORT.search(e.message):
+                    raise AbortSend(e.message)
+                return uid, "failed", explain(e)
+            except TelegramError as e:      # 超时等：可能其实已送达，不重发，避免收到两次
+                return uid, "failed", explain(e)
+        return uid, "failed", "多次被 Telegram 限流"
+
+    async def run(self, sid: int, targets: List[int], send: Callable[[int], Awaitable]):
+        async with self._lock:
+            if sid in self._stops:
+                self._stops.discard(sid)
+                return
+            n = {"sent": 0, "blocked": 0, "failed": 0}
+            batch, status, note = [], "interrupted", "程序停止，发送中断，未自动重发"
+            self.save(sid, status="sending", total=len(targets))
+            try:
+                for i, uid in enumerate(targets, 1):
+                    if sid in self._stops:
+                        status, note = "stopped", "已手动停止"
+                        break
+                    item = await self._one(uid, send)
+                    n[item[1]] += 1
+                    batch.append(item)
+                    if i % 20 == 0:
+                        self.save(sid, batch, **n)
+                        batch = []
+                    await asyncio.sleep(SEND_GAP)
+                else:
+                    status, note = "done", ""
+            except AbortSend as e:
+                status, note = "failed", f"原帖已删除或禁止转发（{e}）"[:255]
+            except Exception as e:
+                logger.exception("发送 %s 出错", sid)
+                status, note = "failed", f"程序出错：{e}"[:255]
+            finally:
+                self._stops.discard(sid)
+                self.save(sid, batch, status=status, note=note, **n)
+            self.prune()
+            logger.info("bot %s 发送 %s：送达 %s，拉黑 %s，失败 %s", self.id, sid, n["sent"], n["blocked"], n["failed"])
+
+    def pick(self, message_id: Optional[int]) -> Optional[Message]:
+        with SessionLocal() as db:
+            if message_id is not None:
+                m = db.get(Message, message_id)
+                return m if m and m.bot_id == self.id else None
+            rows = db.scalars(select(Message).where(Message.bot_id == self.id)).all()
+            return random.choice(rows) if rows else None
+
+    def sender(self, msg: Message) -> Callable[[int], Awaitable]:
+        text, mode = render_text(msg.text)
+        path = os.path.join(config.MEDIA_DIR, msg.image) if msg.image else None
+        photo = {"id": None}        # 第一次上传后改用 file_id，不重复上传
+
+        async def send(uid: int):
+            if not path or not os.path.exists(path):
+                m = await self.bot.send_message(uid, text, parse_mode=mode)
+            elif photo["id"]:
+                m = await self.bot.send_photo(uid, photo["id"], caption=text, parse_mode=mode)
+            else:
+                with open(path, "rb") as f:
+                    m = await self.bot.send_photo(uid, f, caption=text, parse_mode=mode)
+                if m.photo:
+                    photo["id"] = m.photo[-1].file_id
+            if uid < 0:
+                self._own_posts.add((uid, m.message_id))
+        return send
+
+    def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "") -> int:
+        """建立记录并在后台发送。"""
+        msg = self.pick(message_id)
+        people = self.audience(to_users, targets)
+        problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg else "没有发送对象" if not people else ""
+        sid = self.create(kind=kind, actor=actor, snippet=msg.text[:200] if msg else "", status="skipped" if problem else "pending", note=problem)
+        if not problem:
+            self.spawn(self.run(sid, people, self.sender(msg)))
+        return sid
+
+    def fire(self, schedule_id: int):
+        with SessionLocal() as db:
+            s = db.get(Schedule, schedule_id)
+            if not s:
+                return
+            args = s.message_id, s.to_users, json.loads(s.targets)
+        self.broadcast("schedule", *args)
+
+    # ---------- 频道帖子自动转发 ----------
+    def on_post(self, post):
+        self.see_chat(post.chat)
+        if (post.chat.id, post.message_id) in self._own_posts:
+            return
+        with SessionLocal() as db:
+            ch = db.get(Chat, (self.id, post.chat.id))
+            if not ch.to_users and not json.loads(ch.targets):
+                return
+            q = select(Send).where(Send.bot_id == self.id, Send.source_id == post.chat.id)
+            if db.scalar(q.where(Send.first_message_id == post.message_id)):
+                return
+            if post.media_group_id:
+                album = db.scalar(q.where(Send.album_id == post.media_group_id))
+                if album:
+                    ids = json.loads(album.message_ids)
+                    if album.status == "pending" and post.message_id not in ids:
+                        album.message_ids = json.dumps(sorted(ids + [post.message_id]))
+                        if post.caption is not None:
+                            album.snippet = post.caption[:200]
+                        db.commit()
+                    return
+            title = ch.title
+        old = (datetime.now(timezone.utc) - utc(post.date)).total_seconds() > MAX_POST_AGE
+        sid = self.create(
+            kind="channel", source_id=post.chat.id, source_title=title, message_ids=json.dumps([post.message_id]),
+            first_message_id=post.message_id, album_id=post.media_group_id,
+            snippet=(post.text or post.caption or "（图片、视频或其他内容）")[:200],
+            status="skipped" if old else "pending", note="停机期间的旧帖子，没有转发" if old else "")
+        if not old:
+            self.spawn(self.forward(sid, self.delay))
+
+    async def forward(self, sid: int, wait: float):
+        await asyncio.sleep(wait)
+        with SessionLocal() as db:
+            row = db.get(Send, sid)
+            if not row or row.status != "pending":
+                self._stops.discard(sid)
+                return
+            source, ids = row.source_id, json.loads(row.message_ids)
+            ch = db.get(Chat, (self.id, source))
+            to_users, targets, mode = (ch.to_users, set(json.loads(ch.targets)), ch.mode) if ch else (False, set(), "forward")
+        try:        # 频道绑定的讨论组由 Telegram 自动同步，再发会重复
+            targets.discard((await self.bot.get_chat(source)).linked_chat_id)
+        except TelegramError as e:
+            logger.warning("读取频道资料失败: %s", e)
+        people = self.audience(to_users, list(targets))
+        if not people:
+            self.save(sid, status="skipped", note="没有转发对象")
+            return
+        one, many = (self.bot.copy_message, self.bot.copy_messages) if mode == "copy" else (self.bot.forward_message, self.bot.forward_messages)
+
+        async def send(uid: int):
+            await (many(uid, source, ids) if len(ids) > 1 else one(uid, source, ids[0]))
+        await self.run(sid, people, send)
+
+    def resume(self):
+        """重启后：还没开始的转发继续；发到一半的不自动重发，避免重复。"""
+        again = []
+        with SessionLocal() as db:
+            for r in db.scalars(select(Send).where(Send.bot_id == self.id, Send.status.in_(("pending", "sending")))):
+                if r.kind == "channel" and r.status == "pending":
+                    again.append((r.id, max(5.0, self.delay - (now() - utc(r.created_at)).total_seconds())))
+                else:
+                    r.status, r.note = "interrupted", "程序重启，发送中断，未自动重发"
+            db.commit()
+        for sid, wait in again:
+            self.spawn(self.forward(sid, wait))
+
+    # ---------- 名字 ----------
+    def _set_name(self, cid: int, name: str, username: str):
+        with SessionLocal() as db:
+            row = db.get(Subscriber, (self.id, cid))
+            if row:
+                row.name, row.username, row.checked_at = name[:255], username[:64], now()
+                db.commit()
+
+    async def _read_name(self, cid: int):
+        """直接取原始资料，不解析用不到的字段，避免个别用户的特殊资料导致出错。"""
+        try:
+            c = await self.bot.do_api_request("getChat", api_kwargs={"chat_id": cid})
+        except BadRequest as e:
+            if "not found" not in e.message.lower():
+                raise
+            self._set_name(cid, "", "!missing")
+            return
+        name = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)
+        self._set_name(cid, name, (c.get("username") or "") if name else "!gone")
+
+    async def fill_names(self, retry: bool = False):
+        job = self.names
+        if job["running"]:
+            return
+        job.update(running=True, total=0, done=0, waiting=0)
+        try:
+            empty = (Subscriber.name == "") if retry else ((Subscriber.name == "") & (Subscriber.username == ""))
+            with SessionLocal() as db:
+                ids = list(db.scalars(select(Subscriber.chat_id).where(
+                    Subscriber.bot_id == self.id,
+                    empty | Subscriber.checked_at.is_(None) | (Subscriber.checked_at < now() - timedelta(days=30)),
+                ).order_by(desc(Subscriber.created_at), desc(Subscriber.chat_id))))
+            job["total"] = len(ids)
+            for round_no in range(3):
+                again = []
+                for cid in ids:
+                    try:
+                        await self._read_name(cid)
+                        job["done"] += 1
+                    except RetryAfter as e:
+                        again.append(cid)
+                        job["waiting"] = int(e.retry_after) + 1
+                        await asyncio.sleep(job["waiting"])
+                        job["waiting"] = 0
+                    except Exception as e:
+                        again.append(cid)
+                        logger.warning("读取 %s 的名字失败: %r", cid, e)
+                    await asyncio.sleep(0.15)
+                if not again:
+                    break
+                ids = again
+                if round_no < 2:
+                    await asyncio.sleep(10)
+        except Exception:
+            logger.exception("读取名字出错")
+        finally:
+            job.update(running=False, waiting=0)
