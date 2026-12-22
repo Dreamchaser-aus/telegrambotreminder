@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import Integer, BigInteger, DateTime
+from typing import Optional
+from sqlalchemy import Boolean, Integer, BigInteger, DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from db import Base
 
@@ -13,3 +14,38 @@ class User(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc)
     )
+
+
+class LinkedChat(Base):
+    """bot 所在的频道 / 群组。频道默认不转发，要在后台打开。"""
+    __tablename__ = "linked_chats"
+
+    chat_id: Mapped[int]   = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    kind: Mapped[str]      = mapped_column(String(10))               # channel / group
+    title: Mapped[str]     = mapped_column(String(255), default="")
+    active: Mapped[bool]   = mapped_column(Boolean, default=True)    # bot 是否还在里面
+    to_users: Mapped[bool] = mapped_column(Boolean, default=False)   # 频道：转给订阅者
+    targets: Mapped[str]   = mapped_column(Text, default="[]")       # 频道：转给哪些群组（JSON）
+    mode: Mapped[str]      = mapped_column(String(10), default="forward")  # forward 显示来源 / copy 隐藏来源
+
+
+class Broadcast(Base):
+    """每次群发一行：定时、手动、频道转发。"""
+    __tablename__ = "broadcasts"
+
+    id: Mapped[int]         = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str]       = mapped_column(String(10))              # schedule / manual / channel
+    source_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    source_title: Mapped[str] = mapped_column(String(255), default="")
+    message_ids: Mapped[str]  = mapped_column(Text, default="[]")    # JSON，相册会有多条
+    first_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    album_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    snippet: Mapped[str]    = mapped_column(String(200), default="")
+    # pending / sending / done / stopped / interrupted / failed / skipped
+    status: Mapped[str]     = mapped_column(String(12), default="pending")
+    note: Mapped[str]       = mapped_column(String(255), default="")
+    total: Mapped[int]      = mapped_column(Integer, default=0)
+    sent: Mapped[int]       = mapped_column(Integer, default=0)
+    blocked: Mapped[int]    = mapped_column(Integer, default=0)
+    failed: Mapped[int]     = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
