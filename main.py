@@ -27,7 +27,7 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, EmojiPack, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
 from runner import CE_PATTERN, BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -350,7 +350,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Chat, Subscriber, AccountBot):
+        for model in (Send, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Member, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
         db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
         db.delete(row)
@@ -892,6 +892,69 @@ async def api_import_users(payload: dict, r: BotRunner = Depends(need_bot)):
     if new and r.app:
         r.spawn(r.fill_names())
     return {"added": len(new), "skipped": len(ids) - len(new)}
+
+
+# ---- 频道与群组的成员 ----
+def own_chats(r: BotRunner) -> list:
+    with SessionLocal() as db:
+        return [(c.chat_id, c.title, c.kind) for c in db.scalars(select(Chat).where(Chat.bot_id == r.id, Chat.active.is_(True)).order_by(Chat.kind, Chat.title))]
+
+
+@app.get("/api/b/{bot_id}/members")
+async def api_members(chat: Optional[int] = None, r: BotRunner = Depends(need_bot)):
+    chats = own_chats(r)
+    if chat is None or chat not in [c[0] for c in chats]:
+        chat = chats[0][0] if chats else None
+    out = {"chats": [{"id": str(i), "title": t, "kind": k} for i, t, k in chats], "chat": str(chat) if chat else None, "job": r.checking,
+           "facts": await r.chat_facts(chat) if chat and r.app else {"count": None, "admin": None}, "rows": [], "joined": 0, "left": 0}
+    if not chat:
+        return out
+    day = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    local = lambda d: utc(d).astimezone(TZ).strftime("%Y-%m-%d %H:%M") if d else ""
+    with SessionLocal() as db:
+        rows = db.execute(select(Member, Subscriber.chat_id).outerjoin(Subscriber, (Subscriber.bot_id == r.id) & (Subscriber.chat_id == Member.user_id))
+                          .where(Member.bot_id == r.id, Member.chat_id == chat)).all()
+    for m, sub in rows:
+        out["joined"] += bool(m.joined_at and utc(m.joined_at) >= day)
+        out["left"] += bool(m.left_at and utc(m.left_at) >= day)
+    rows.sort(key=lambda x: utc(x[0].left_at or x[0].joined_at or x[0].seen_at), reverse=True)
+    out["rows"] = [{"chat_id": str(m.user_id), "name": m.name, "username": m.username, "inside": m.inside, "joined": local(m.joined_at),
+                    "left": local(m.left_at), "subscribed": sub is not None} for m, sub in rows]
+    return out
+
+
+@app.post("/api/b/{bot_id}/members/check")
+async def api_check_members(payload: dict, r: BotRunner = Depends(need_bot)):
+    """给 user：查这个人在哪些频道和群组；给 chat：检查全部订阅者。"""
+    need_running(r)
+    chats = own_chats(r)
+    if payload.get("chat"):
+        chat = next((c[0] for c in chats if str(c[0]) == str(payload["chat"])), None)
+        if chat is None:
+            raise HTTPException(404, "找不到这个频道或群组")
+        if r.checking["running"]:
+            raise HTTPException(400, "正在检查，请等它完成")
+        r.spawn(r.check_all(chat))
+        await asyncio.sleep(0)
+        return r.checking
+    ref = str(payload.get("user") or "").strip().lstrip("@")
+    with SessionLocal() as db:
+        if not re.fullmatch(r"\d{4,18}", ref):      # bot 不能用 @用户名 查人，只能从见过的人里找
+            ref = ref.lower()
+            found = db.scalar(select(Subscriber.chat_id).where(Subscriber.bot_id == r.id, func.lower(Subscriber.username) == ref)) or \
+                db.scalar(select(Member.user_id).where(Member.bot_id == r.id, func.lower(Member.username) == ref))
+            if not found or not ref:
+                raise HTTPException(400, "没见过这个用户名，请改用数字 ID")
+            ref = found
+    uid, out = int(ref), []
+    for cid, title, kind in chats[:30]:
+        try:
+            state = "in" if await r.is_inside(cid, uid) else "out"
+        except TelegramError as e:
+            logger.warning("检查 %s 在 %s 失败: %s", uid, cid, e)
+            state = "unknown"
+        out.append({"id": str(cid), "title": title, "kind": kind, "state": state})
+    return {"user": str(uid), "chats": out}
 
 
 @app.post("/api/b/{bot_id}/names")

@@ -78,6 +78,20 @@ class Chat(Base):
     mode: Mapped[str]      = mapped_column(String(10), default="forward")  # forward / copy
 
 
+class Member(Base):
+    """频道 / 群组的成员记录。Telegram 不提供旧成员名单，所以只有开始记录之后的变动和主动检查过的人。"""
+    __tablename__ = "members"
+    bot_id: Mapped[int]   = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]  = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    user_id: Mapped[int]  = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    name: Mapped[str]     = mapped_column(String(255), default="")
+    username: Mapped[str] = mapped_column(String(64), default="")
+    inside: Mapped[bool]  = mapped_column(Boolean, default=True)
+    joined_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)   # 空 = 检查时已在里面
+    left_at: Mapped[Optional[datetime]]   = mapped_column(DateTime(timezone=True), nullable=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Message(Base):
     __tablename__ = "messages"
     id: Mapped[int]     = mapped_column(Integer, primary_key=True)
