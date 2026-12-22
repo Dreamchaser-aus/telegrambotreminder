@@ -311,284 +311,356 @@ def require_admin_access(request: Request, x_admin_key: Optional[str]):
 # ---------------- Admin HTML（亮色 + 缩略图 + 在线编辑 + 保留换行） ----------------
 ADMIN_HTML = r'''
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Daily Sender Admin</title>
+  <title>MONOAUD 群发后台</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap"/>
   <style>
-    :root{ --bg:#f7fafc; --panel:#ffffff; --line:#e5e7eb; --line2:#e5e7eb;
-           --text:#0f172a; --muted:#64748b; --accent:#2563eb; --danger:#dc2626; --ok:#16a34a; }
-    *{ box-sizing:border-box; } html,body{ height:100%; }
-    body{ font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial; margin:0; background:var(--bg); color:var(--text); }
-    a{ color:var(--accent); text-decoration:none; } a:hover{ text-decoration:underline; }
-    header{ padding:16px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:5; }
-    h1{ margin:0; font-size:18px; font-weight:600; }
-    .layout{ max-width:1200px; margin:18px auto; padding:0 16px; display:grid; grid-template-columns:230px 1fr; gap:16px; }
-    aside{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px; height:fit-content; position:sticky; top:90px; }
-    .navlink{ display:block; width:100%; text-align:left; border:1px solid var(--line); background:#fff; color:var(--text); padding:10px 12px; border-radius:10px; margin:6px 0; cursor:pointer; }
-    .navlink:hover{ background:#f3f6fb; } .navlink.active{ background:var(--accent); border-color:var(--accent); color:#fff; }
-    main{ display:block; }
-    section{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:18px; box-shadow:0 1px 2px rgba(0,0,0,.03); }
-    h2{ margin:6px 0 14px; font-size:16px; font-weight:600; }
-    .row{ display:flex; gap:12px; flex-wrap:wrap; }
-    input,textarea,select,button{ font:inherit; padding:10px 12px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; color:var(--text); }
-    textarea{ resize:vertical; }
-    button{ cursor:pointer; background:var(--accent); border-color:var(--accent); color:#fff; line-height:1.2; }
-    button:hover{ filter:brightness(.97); } button:disabled{ opacity:.6; cursor:not-allowed; }
-    .ghost{ background:#fff; color:var(--text); border-color:#cbd5e1; } .ghost:hover{ background:#f3f6fb; }
-    .danger{ background:var(--danger); border-color:var(--danger); } .success{ background:var(--ok); border-color:var(--ok); }
-    label{ font-size:12px; color:var(--muted); display:block; margin-bottom:6px; }
-    .grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-    .muted{ font-size:13px; color:var(--muted); }
-    .pill{ font-size:12px; padding:2px 8px; background:#eef2ff; color:#324aa8; border-radius:999px; border:1px solid #dbe4ff; }
-    .inline{ display:inline-flex; gap:8px; align-items:center; }
-    .spacer{ flex:1; }
-    #flash{ position:fixed; right:16px; bottom:16px; background:#111827; color:#fff; border:1px solid #0b1220; padding:10px 12px; border-radius:12px; display:none; box-shadow:0 8px 24px rgba(0,0,0,.15); }
-    .panel{ display:none; } .panel.active{ display:block; }
-    .stat{ display:inline-block; padding:8px 10px; border:1px solid var(--line); background:#fff; border-radius:10px; margin-right:8px; }
-    .searchbar{ display:flex; gap:8px; align-items:center; margin:8px 0 12px; }
-    .mono{ font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace; }
+    :root{ --bg:#EEF2F1; --panel:#fff; --line:#D5DEDA; --edge:#C3CFCA; --field:#8FA099; --ink:#12211C; --muted:#4A5D55;
+           --green:#0A6B50; --deep:#10332A; --tint:#DCEBE5; --sun:#FFC64D; --danger:#A8321B; }
+    *{ box-sizing:border-box; }
+    body{ margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 Manrope,'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }
+    h1,h2,p{ margin:0; } h1{ font-size:26px; line-height:1.3; } h2{ font-size:20px; line-height:1.3; }
+    [hidden]{ display:none !important; }
+    :focus-visible{ outline:3px solid #E09A00; outline-offset:2px; }
+    button,input,textarea{ font:inherit; color:var(--ink); }
+    button{ cursor:pointer; white-space:nowrap; min-height:44px; padding:0 14px; border:1px solid var(--edge); border-radius:10px; background:#fff; font-weight:500; }
+    button:hover{ filter:brightness(.95); }
+    button:disabled{ cursor:not-allowed; background:#DDE5E2 !important; color:var(--muted) !important; }
+    .primary{ min-height:48px; padding:0 20px; border:0; background:var(--green); color:#fff; font-weight:700; }
+    .primary.bad{ background:var(--danger); }
+    .plain{ border:0; background:transparent; } .red{ color:var(--danger); }
+    .muted{ color:var(--muted); } .small{ font-size:14px; }
+    .card{ background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+    input[type=time],input[type=search],textarea{ display:block; width:100%; min-height:48px; padding:10px 14px; border:1px solid var(--field); border-radius:10px; background:#fff; }
+    textarea{ resize:vertical; } input[type=time]{ min-height:56px; font-size:22px; font-weight:700; }
+    .lab{ display:block; font-weight:500; margin-bottom:6px; }
 
-    table{ width:100%; border-collapse:separate; border-spacing:0; table-layout:auto; background:#fff; border-radius:12px; overflow:hidden; }
-    thead th{ background:#f8fafc; }
-    th,td{ border-bottom:1px solid var(--line2); padding:12px 10px; vertical-align:middle; text-align:left; }
-    th:nth-child(1),td:nth-child(1){ width:56px; }
-    th:nth-child(2),td:nth-child(2){ width:320px; }
-    th:nth-child(4),td:nth-child(4){ width:200px; }
-    th:nth-child(3),td:nth-child(3){ min-width:320px; }
-    td.actions{ text-align:right; white-space:nowrap; }
-    td .link{ display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    header{ background:#fff; border-bottom:1px solid var(--line); }
+    .bar{ max-width:1280px; margin:0 auto; padding:12px 24px; display:flex; align-items:center; gap:32px; }
+    .brand{ font-weight:800; font-size:18px; white-space:nowrap; } .bar form{ margin-left:auto; }
+    nav{ display:flex; gap:4px; }
+    nav a{ padding:9px 16px; border-radius:8px; color:#42544D; font-weight:500; text-decoration:none; text-align:center; }
+    nav a[aria-current]{ background:var(--tint); color:#074A38; font-weight:700; }
+    main{ max-width:1280px; margin:0 auto; padding:24px; }
+    .panel{ display:flex; flex-direction:column; gap:28px; }
+    .cols{ display:flex; flex-wrap:wrap; align-items:flex-start; gap:32px; }
+    .wide{ flex:999 1 480px; min-width:0; } .side{ flex:1 1 360px; min-width:0; padding:24px; display:flex; flex-direction:column; gap:16px; }
+    .stack{ display:flex; flex-direction:column; gap:16px; }
+    .head{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
 
-    .thumbWrap{ display:flex; flex-direction:column; gap:6px; max-width:300px; }
-    .fileRow{ display:flex; align-items:center; gap:8px; }
-    .thumb{ width:300px; height:160px; border:1px solid var(--line); border-radius:10px; background:#f8fafc; display:flex; align-items:center; justify-content:center; overflow:hidden; }
-    .thumb img{ max-width:100%; max-height:100%; object-fit:contain; display:block; }
+    .band{ background:var(--deep); color:#fff; border-radius:16px; padding:28px 32px; display:flex; flex-wrap:wrap; align-items:center; gap:24px 48px; }
+    .next{ font-size:60px; line-height:1.1; font-weight:800; letter-spacing:-.02em; color:var(--sun); }
+    .soft{ color:#B9D0C7; font-size:15px; }
+    .lineBox{ flex:1 1 280px; min-width:0; } .track{ position:relative; height:34px; }
+    .track i{ position:absolute; display:block; }
+    .rail,.past{ left:0; top:15px; height:4px; border-radius:2px; } .rail{ right:0; background:#2F5A4D; } .past{ background:#7FA797; }
+    .dot{ top:9px; width:16px; height:16px; margin-left:-8px; border-radius:50%; border:3px solid var(--sun); background:var(--deep); } .dot.done{ background:var(--sun); }
+    .now{ top:2px; width:2px; height:30px; background:#fff; }
+    .axis{ display:flex; justify-content:space-between; color:#B9D0C7; font-size:13px; }
+    .band .send{ min-height:48px; padding:0 24px; border:0; color:var(--deep); font-weight:700; }
 
-    .msgCell pre.msg{
-      white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
-      font-family: inherit; line-height: 1.55; margin: 0;
-    }
+    .msg{ padding:16px; display:flex; flex-wrap:wrap; gap:16px; } .msg.on{ border-color:var(--green); box-shadow:0 0 0 1px var(--green); }
+    .msg img{ width:132px; height:100px; object-fit:cover; border-radius:8px; background:var(--bg); display:block; }
+    .txt{ flex:1 1 220px; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .acts{ display:flex; gap:4px; align-self:flex-start; margin-left:auto; }
+    .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; }
+    .pick span{ display:inline-flex; align-items:center; min-height:44px; padding:0 16px; border:1px solid var(--edge); border-radius:8px; font-weight:500; cursor:pointer; }
+    .pick input:focus-visible + span{ outline:3px solid #E09A00; outline-offset:2px; }
+    .chat{ background:#CFE0E6; border-radius:10px; padding:20px 16px; }
+    .bubble{ max-width:300px; background:#fff; border-radius:14px 14px 14px 4px; overflow:hidden; }
+    .bubble img{ display:block; width:100%; max-height:220px; object-fit:cover; } .bubble div{ padding:10px 14px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 
-    @media (max-width:880px){
-      .grid{ grid-template-columns:1fr; }
-      .layout{ grid-template-columns:1fr; }
-      aside{ position:static; }
-      .thumb{ width:100%; }
+    .slots{ padding:8px 24px; } .slot{ display:flex; align-items:center; gap:20px; padding:16px 0; } .slot + .slot{ border-top:1px solid #DEE6E3; }
+    .slot b{ font-size:34px; line-height:1.2; font-weight:800; font-variant-numeric:tabular-nums; } .slot span{ flex:1; }
+    .empty{ padding:28px 24px; }
+
+    .scroll{ overflow-x:auto; } table{ width:100%; min-width:480px; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; }
+    th,td{ padding:12px 24px; text-align:left; border-bottom:1px solid #E3EAE7; } thead th{ font-size:14px; font-weight:500; color:var(--muted); }
+    tbody th{ font-size:17px; font-weight:700; } tbody tr:last-child > *{ border-bottom:0; } th:last-child,td:last-child{ text-align:right; }
+
+    dialog{ width:calc(100% - 40px); max-width:440px; border:0; border-radius:16px; padding:28px; color:var(--ink); }
+    dialog::backdrop{ background:rgba(9,28,22,.6); } dialog h2{ font-size:22px; margin-bottom:12px; }
+    .btns{ display:flex; justify-content:flex-end; gap:8px; margin-top:24px; } .btns button{ min-height:48px; padding:0 20px; }
+    #toast{ position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9; width:max-content; max-width:calc(100% - 32px); background:var(--ink); color:#fff; border-radius:10px; padding:8px 20px; display:flex; align-items:center; gap:8px; min-height:48px; }
+    #toast button{ border:0; background:transparent; color:var(--sun); font-weight:700; }
+    .onlyPhone{ display:none; }
+
+    @media (max-width:720px){
+      body{ padding-bottom:84px; } main{ padding:16px; } .bar{ padding:8px 16px; } .bar form button{ border:0; }
+      nav{ position:fixed; left:0; right:0; bottom:0; z-index:5; background:#fff; border-top:1px solid var(--line); padding:8px 12px calc(12px + env(safe-area-inset-bottom)); }
+      nav a{ flex:1; padding:11px 0; }
+      .panel{ gap:20px; } .band{ padding:20px; gap:14px; } .band > *{ flex:1 1 100%; } .next{ font-size:52px; }
+      .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } .side{ padding:20px 16px; }
+      .msg img{ width:100%; height:150px; } .msg .pic{ width:100%; } .txt{ flex-basis:100%; }
+      .onlyPhone{ display:inline-block; } h1{ font-size:22px; }
+      dialog{ width:100%; max-width:100%; margin:auto 0 0; border-radius:20px 20px 0 0; padding:28px 20px 32px; }
+      table{ min-width:0; } th,td{ padding:10px 6px 10px 12px; } tbody th{ font-size:15px; } td{ font-size:14px; } td button{ padding:0 8px; }
+      .btns{ flex-direction:column-reverse; } #toast{ bottom:96px; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Daily Sender Admin</h1>
-    <div class="spacer"></div>
-    <form action="/logout" method="post"><button class="ghost">Logout</button></form>
-  </header>
+  <header><div class="bar">
+    <div class="brand">MONOAUD 群发后台</div>
+    <nav aria-label="主导航"><a href="#groups">消息组</a><a href="#schedules">排程</a><a href="#users">用户</a></nav>
+    <form action="/logout" method="post"><button class="plain">退出登录</button></form>
+  </div></header>
 
-  <div class="layout">
-    <aside>
-      <button class="navlink active" data-name="dashboard" onclick="switchPanel('dashboard')">Dashboard</button>
-      <button class="navlink" data-name="users" onclick="switchPanel('users')">Users</button>
-    </aside>
-
-    <main>
-      <div id="panel-dashboard" class="panel active">
-        <section>
-          <h2>Add Message Group</h2>
-          <div class="grid">
-            <div>
-              <label>Image (optional)</label>
-              <input type="file" id="image"/>
-            </div>
-            <div>
-              <label>Message Text</label>
-              <textarea id="message" rows="5" placeholder="Enter message text..."></textarea>
-            </div>
-          </div>
-          <div style="margin-top:10px;" class="inline">
-            <button onclick="addGroup()">Add Group</button>
-            <button class="success" onclick="sendNowRandom()">Send Random Now (All)</button>
-          </div>
+  <main>
+    <div class="panel" id="p-groups">
+      <section class="band" aria-label="下一次发送">
+        <div><div class="soft" id="nextDay">下一次发送</div><div class="next" id="nextTime">--:--</div><div id="nextIn"></div></div>
+        <div class="lineBox"><div class="track" id="track" aria-hidden="true"></div>
+          <div class="axis" aria-hidden="true"><span>0 时</span><span>6 时</span><span>12 时</span><span>18 时</span><span>24 时</span></div></div>
+        <button class="send" id="sendBtn">立即群发</button>
+      </section>
+      <div class="cols">
+        <section class="wide stack">
+          <div class="head"><div><h1>消息组</h1><p class="muted" id="groupNote">正在读取…</p></div>
+            <button class="primary onlyPhone" id="jumpBtn">新增</button></div>
+          <div class="stack" id="groupList"></div>
         </section>
-
-        <section>
-          <h2>Groups</h2>
-          <div id="groups"></div>
-        </section>
-
-        <section>
-          <h2>Schedules</h2>
-          <div class="row">
-            <div>
-              <label>Hour</label>
-              <input type="number" id="h" min="0" max="23" value="9"/>
-            </div>
-            <div>
-              <label>Minute</label>
-              <input type="number" id="m" min="0" max="59" value="0"/>
-            </div>
-            <div class="inline">
-              <button onclick="addSchedule()">Add</button>
-              <span class="muted">Server timezone is used.</span>
-            </div>
+        <section class="side card" id="composer">
+          <h2 id="formTitle">新增消息</h2>
+          <div>
+            <div class="head"><label class="lab" for="draft">文案</label><span class="small muted" id="count"></span></div>
+            <textarea id="draft" rows="6" placeholder="输入要发送的内容"></textarea>
+            <p class="small red" id="over" hidden></p>
           </div>
-          <div id="schedules" style="margin-top:10px;"></div>
-        </section>
-
-        <section>
-          <h2>Utilities</h2>
-          <div class="inline">
-            <button onclick="sendNowRandom()">Send Random Now (All)</button>
-            <button onclick="reloadJobs()">Reload Cron Jobs</button>
-            <span class="muted">Use for quick tests</span>
+          <div class="row" id="imageRow">
+            <label class="pick"><input type="file" id="image" accept="image/jpeg,image/png,image/webp"/><span id="imageLabel">添加图片（可选）</span></label>
+            <button class="plain red" id="clearImage" hidden>移除图片</button>
+            <span class="small muted">JPG、PNG、WEBP，10MB 以内</span>
           </div>
+          <div><div class="lab">用户会看到</div>
+            <div class="chat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div></div></div>
+          <div class="row"><button class="primary" id="saveBtn" style="flex:1">加入消息组</button><button id="cancelBtn" style="min-height:48px" hidden>取消</button></div>
         </section>
       </div>
+    </div>
 
-      <div id="panel-users" class="panel">
-        <section>
-          <h2>Subscribed Users</h2>
-          <div class="inline" style="margin-bottom:8px;">
-            <span class="stat">Total: <b id="userCount">0</b></span>
-            <button class="ghost" onclick="loadUsers()">Refresh</button>
-            <button class="ghost" onclick="exportUsersCSV()">Export CSV</button>
-          </div>
-          <div class="searchbar">
-            <input id="userSearch" placeholder="Filter by chat_id..." oninput="renderUsers()"/>
-          </div>
-          <div id="usersTable"></div>
+    <div class="panel" id="p-schedules" hidden>
+      <div><h1>每天的发送时间</h1><p class="muted" id="slotNote">正在读取…</p></div>
+      <section class="band" aria-hidden="true"><div class="lineBox"><div class="track" id="track2"></div>
+        <div class="axis"><span>0 时</span><span>6 时</span><span>12 时</span><span>18 时</span><span>24 时</span></div></div></section>
+      <div class="cols">
+        <section class="wide card slots" id="slotList" aria-label="发送时间列表"></section>
+        <section class="side card">
+          <h2>新增时间</h2>
+          <div><label class="lab" for="time">时间</label><input type="time" id="time"/></div>
+          <p class="muted" id="timeHint" role="status"></p>
+          <button class="primary" id="addTime">加入排程</button>
         </section>
       </div>
-    </main>
-  </div>
+    </div>
 
-  <div id="flash"></div>
+    <div class="panel" id="p-users" hidden>
+      <div class="row" style="align-items:flex-end;gap:16px 24px">
+        <div style="flex:1 1 260px"><h1 id="userTitle">订阅用户</h1><p class="muted">每次群发都会发给这里的所有人。</p></div>
+        <div style="flex:0 1 300px"><label class="lab" for="q">查找 Chat ID</label><input type="search" id="q" inputmode="numeric" placeholder="输入部分数字"/></div>
+        <button id="csv" style="min-height:48px">导出 CSV</button>
+      </div>
+      <div class="card scroll"><table><thead><tr><th scope="col">Chat ID</th><th scope="col" id="thTime">订阅时间</th><th scope="col">操作</th></tr></thead><tbody id="userRows"></tbody></table>
+        <p class="empty muted" id="userEmpty" hidden></p></div>
+    </div>
+  </main>
+
+  <dialog id="dlg" aria-labelledby="dlgTitle"><h2 id="dlgTitle"></h2><p class="muted" id="dlgBody"></p>
+    <div class="btns"><button id="dlgNo">取消</button><button class="primary" id="dlgYes"></button></div></dialog>
+  <div id="toast" role="status" hidden></div>
 
 <script>
-  const flash=(m)=>{const f=document.getElementById('flash');f.textContent=m;f.style.display='block';setTimeout(()=>f.style.display='none',1500);};
-  function switchPanel(name){
-    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
-    document.getElementById('panel-'+name).classList.add('active');
-    document.querySelectorAll('.navlink').forEach(a=>a.classList.toggle('active', a.dataset.name===name));
-    if(name==='dashboard'){ loadGroups(); loadSchedules(); }
-    if(name==='users'){ loadUsers(); }
-  }
-  const escapeHtml=(s)=>(s||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-  const fmtLocalShort=(s)=> s ? s.substring(0,16).replace('T',' ') : '';
+  const TZ = %TZ%;
+  const TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? '吉隆坡' : TZ;
+  const $ = (id) => document.getElementById(id);
+  // 一律用 textContent 建立元素，避免把文案当成 HTML
+  const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const hhmm = (s) => pad(s.hour) + ':' + pad(s.minute);
+  const mins = (s) => s.hour * 60 + s.minute;
+  let groups = [], slots = [], users = null, editing = null, imageFile = null, imageUrl = '', busy = false;
 
-  async function loadGroups(){
-    const r=await fetch('/api/groups'); const j=await r.json(); const el=document.getElementById('groups');
-    if(!j.length){ el.innerHTML='<p class="muted">No groups yet.</p>'; return; }
-    el.innerHTML = `<table>
-      <thead><tr><th class="mono">#</th><th>Image</th><th>Message</th><th></th></tr></thead>
-      <tbody>
-      ${j.map((g,i)=>`
-        <tr>
-          <td class="mono">${i+1}</td>
-          <td>
-            ${g.image ? `
-              <div class="thumbWrap">
-                <a href="/media/${encodeURIComponent(g.image)}" target="_blank" title="${escapeHtml(g.image)}">
-                  <div class="thumb"><img src="/media/${encodeURIComponent(g.image)}" alt="img" loading="lazy"/></div>
-                </a>
-                <div class="fileRow"><span class="pill">IMG</span>
-                  <a class="link" target="_blank" href="/media/${encodeURIComponent(g.image)}">${escapeHtml(g.image)}</a>
-                </div>
-              </div>` : '<span class="muted">None</span>'}
-          </td>
-          <td class="msgCell" id="msg-${i}"><pre class="msg">${escapeHtml(g.message||'')}</pre></td>
-          <td class="actions">
-            <button class="ghost" onclick="startEdit(${i})">Edit</button>
-            <button class="danger" onclick="delGroup(${i})">Delete</button>
-          </td>
-        </tr>`).join('')}
-      </tbody></table>`;
+  // ---- 通用 ----
+  let toastTimer;
+  function toast(text, label, action) {
+    clearTimeout(toastTimer); const t = $('toast'); t.replaceChildren(el('span', { textContent: text }));
+    if (label) t.append(el('button', { textContent: label, onclick: () => { t.hidden = true; action(); } }));
+    t.hidden = false; toastTimer = setTimeout(() => { t.hidden = true; }, label ? 7000 : 3500);
   }
-  function startEdit(i){
-    const cell=document.getElementById('msg-'+i); if(!cell) return;
-    const original=cell.textContent; cell.dataset.original=original;
-    cell.innerHTML = `
-      <textarea id="edit-${i}" rows="8" style="width:100%;"></textarea>
-      <div class="inline" style="margin-top:8px;">
-        <button onclick="saveEdit(${i})">Save</button>
-        <button class="ghost" onclick="cancelEdit(${i})">Cancel</button>
-      </div>`;
-    document.getElementById('edit-'+i).value=original;
+  async function api(path, opt) {
+    const r = await fetch(path, opt);
+    if (r.status === 401) { location.href = '/login'; throw new Error('登录已过期'); }
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === 'string' ? e.detail : '操作失败，请重试'); }
+    return r.json();
   }
-  async function saveEdit(i){
-    const ta=document.getElementById('edit-'+i); if(!ta) return;
-    const r=await fetch('/api/groups/'+i,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:ta.value})});
-    if(r.ok){ flash('Updated'); loadGroups(); } else { flash('Update failed'); }
+  const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e instanceof TypeError ? '连不上服务器，请重试' : e.message); } };
+  function ask(title, body, label, bad) {
+    return new Promise((done) => {
+      const d = $('dlg'); $('dlgTitle').textContent = title; $('dlgBody').textContent = body;
+      $('dlgYes').textContent = label; $('dlgYes').className = bad ? 'primary bad' : 'primary';
+      $('dlgYes').onclick = () => d.close('yes'); $('dlgNo').onclick = () => d.close('');
+      d.returnValue = ''; d.onclose = () => done(d.returnValue === 'yes'); d.showModal(); $('dlgNo').focus();
+    });
   }
-  function cancelEdit(i){
-    const cell=document.getElementById('msg-'+i); const original=cell?.dataset.original||''; cell.innerHTML=`<pre class="msg">${escapeHtml(original)}</pre>`;
-  }
-  async function addGroup(){
-    const fd=new FormData(); const f=document.getElementById('image').files[0]; if(f) fd.append('file',f);
-    const msg=document.getElementById('message').value.trim(); if(!msg){ flash('Message required'); return; }
-    fd.append('message',msg);
-    const r=await fetch('/api/groups',{method:'POST',body:fd});
-    if(r.ok){ flash('Added'); document.getElementById('message').value=''; document.getElementById('image').value=''; loadGroups(); }
-    else{ const e=await r.json().catch(()=>({})); flash(typeof e.detail==='string'?e.detail:'Add failed'); }
-  }
-  async function delGroup(idx){
-    if(!confirm('Delete this group?')) return;
-    const r=await fetch('/api/groups/'+idx,{method:'DELETE'}); if(r.ok){ flash('Deleted'); loadGroups(); } else { flash('Failed'); }
+  function nowMins() {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':');
+    return +p[0] * 60 + +p[1];
   }
 
-  async function loadSchedules(){
-    const r=await fetch('/api/schedules'); const j=await r.json(); const el=document.getElementById('schedules');
-    if(!j.length){ el.innerHTML='<p class="muted">No schedules. Add one above.</p>'; return; }
-    el.innerHTML = `<table>
-      <thead><tr><th>Time</th><th></th></tr></thead>
-      <tbody>${j.map(s=>`<tr>
-        <td class="mono">${String(s.hour).padStart(2,'0')}:${String(s.minute).padStart(2,'0')}</td>
-        <td class="actions"><button class="danger" onclick="delSchedule(${s.hour},${s.minute})">Delete</button></td>
-      </tr>`).join('')}</tbody></table>`;
-  }
-  async function addSchedule(){
-    const h=+document.getElementById('h').value, m=+document.getElementById('m').value;
-    const r=await fetch('/api/schedules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hour:h,minute:m})});
-    if(r.ok){ flash('Added'); reloadJobs(); } else { flash('Failed'); }
-  }
-  async function delSchedule(h,m){
-    const r=await fetch(`/api/schedules/${h}/${m}`,{method:'DELETE'}); if(r.ok){ flash('Deleted'); reloadJobs(); } else { flash('Failed'); }
-  }
-  async function reloadJobs(){ const r=await fetch('/api/reload',{method:'POST'}); flash(r.ok?'Reloaded':'Failed'); loadSchedules(); }
-  async function sendNowRandom(){ const r=await fetch('/api/send-now',{method:'POST'}); flash(r.ok?'Sent':'Failed'); }
-
-  let _users=[];
-  async function loadUsers(){
-    const r=await fetch('/api/users'); const el=document.getElementById('usersTable');
-    if(!r.ok){ el.innerHTML='<p class="muted">Unauthorized</p>'; return; }
-    _users=await r.json(); document.getElementById('userCount').textContent=_users.length; renderUsers();
-  }
-  function renderUsers(){
-    const q=(document.getElementById('userSearch').value||'').trim();
-    const data=_users.filter(u=>!q||String(u.chat_id).includes(q));
-    const el=document.getElementById('usersTable');
-    if(!data.length){ el.innerHTML='<p class="muted">No users.</p>'; return; }
-    const tz=(data[0]&&data[0].tz)?data[0].tz:'Local';
-    el.innerHTML=`<table><thead><tr><th>#</th><th>chat_id</th><th>Subscribed (${tz})</th><th></th></tr></thead>
-      <tbody>${data.map((u,i)=>`<tr>
-        <td class="mono">${i+1}</td><td class="mono">${u.chat_id}</td>
-        <td class="mono">${fmtLocalShort(u.created_at_local)}</td>
-        <td class="actions"><button class="danger" onclick="delUser(${u.chat_id})">Remove</button></td>
-      </tr>`).join('')}</tbody></table>`;
-  }
-  async function delUser(chat_id){
-    if(!confirm('Remove this user?')) return;
-    const r=await fetch('/api/users/'+chat_id,{method:'DELETE'}); if(r.ok){ flash('Removed'); loadUsers(); } else { flash('Failed'); }
-  }
-  function exportUsersCSV(){
-    const rows=[['chat_id','created_at_utc','created_at_local(short)','tz']]
-      .concat(_users.map(u=>[u.chat_id,u.created_at||'',fmtLocalShort(u.created_at_local)||'',u.tz||'']));
-    const csv=rows.map(r=>r.map(x=>`"${String(x).replaceAll('"','""')}"`).join(',')).join('\n');
-    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob);
-    const a=document.createElement('a'); a.href=url; a.download='subscribed_users.csv'; a.click(); URL.revokeObjectURL(url);
+  // ---- 切换页面 ----
+  function route() {
+    const name = ['groups', 'schedules', 'users'].find((x) => '#' + x === location.hash) || 'groups';
+    for (const x of ['groups', 'schedules', 'users']) $('p-' + x).hidden = x !== name;
+    document.querySelectorAll('nav a').forEach((a) => a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    window.scrollTo(0, 0);
+    if (name === 'groups') { loadGroups(); loadSlots(); }
+    if (name === 'schedules') loadSlots();
+    if (name === 'users') loadUsers();
   }
 
-  switchPanel('dashboard');
+  // ---- 时间轴 ----
+  function drawTime() {
+    const now = nowMins(), at = (m) => (m / 14.4) + '%';
+    for (const id of ['track', 'track2']) {
+      const put = (cls, css) => { const i = el('i', { className: cls }); Object.assign(i.style, css); return i; };
+      $(id).replaceChildren(put('rail', {}), put('past', { width: at(now) }),
+        ...slots.map((s) => put(mins(s) <= now ? 'dot done' : 'dot', { left: at(mins(s)) })), put('now', { left: at(now) }));
+    }
+    const today = slots.find((s) => mins(s) > now), next = today || slots[0];
+    if (!next) { $('nextDay').textContent = '没有排程'; $('nextTime').textContent = '--:--'; $('nextIn').textContent = '目前不会自动发送'; return; }
+    const wait = mins(next) - now + (today ? 0 : 1440);
+    $('nextDay').textContent = '下一次发送 · ' + (today ? '今天' : '明天'); $('nextTime').textContent = hhmm(next);
+    $('nextIn').textContent = '还有 ' + (wait >= 60 ? Math.floor(wait / 60) + ' 小时 ' : '') + (wait % 60) + ' 分钟（' + TZ_NAME + '时间）';
+  }
+
+  // ---- 消息组 ----
+  // 自定义表情 <ce:ID> 发送后是一个表情，预览和计数都按表情算
+  const shown = (s) => s.trim().replace(/[<＜]\s*ce\s*[:：]\s*\d+\s*[>＞]/gi, '🙂');
+  const mediaUrl = (name) => '/media/' + encodeURIComponent(name);
+  const loadGroups = guard(async () => { groups = await api('/api/groups'); drawGroups(); drawForm(); });
+  function drawGroups() {
+    $('groupNote').textContent = groups.length ? '共 ' + groups.length + ' 组。每次发送会随机抽一组，发给所有订阅用户。' : '还没有消息组。到点时会发送默认提醒，建议先新增一组。';
+    $('groupList').replaceChildren(...groups.map((g, i) => {
+      const card = el('article', { className: 'card msg' + (editing && editing.i === i ? ' on' : '') });
+      if (g.image) card.append(el('a', { className: 'pic', href: mediaUrl(g.image), target: '_blank' }, el('img', { src: mediaUrl(g.image), alt: '消息配图', loading: 'lazy' })));
+      card.append(el('div', { className: 'txt', textContent: g.message || '（没有文案，会发送默认提醒）' }),
+        el('div', { className: 'acts' }, el('button', { textContent: '编辑', onclick: () => startEdit(i) }), el('button', { className: 'plain red', textContent: '删除', onclick: () => delGroup(i) })));
+      return card;
+    }));
+  }
+  function drawForm() {
+    const text = shown($('draft').value), hasImage = editing ? !!editing.g.image : !!imageFile, limit = hasImage ? 1024 : 4096, over = text.length > limit;
+    $('formTitle').textContent = editing ? '编辑消息' : '新增消息'; $('imageRow').hidden = !!editing; $('cancelBtn').hidden = !editing;
+    $('count').textContent = text.length + ' / ' + limit; $('count').className = over ? 'small red' : 'small muted';
+    $('over').hidden = !over; $('over').textContent = '超出 Telegram 上限，请删减。' + (hasImage ? '带图片时最多 1024 字。' : '');
+    $('imageLabel').textContent = imageFile ? '更换图片' : '添加图片（可选）'; $('clearImage').hidden = !imageFile;
+    const src = editing ? (editing.g.image ? mediaUrl(editing.g.image) : '') : imageUrl;
+    $('pvImage').hidden = !src; if (src) $('pvImage').src = src; else $('pvImage').removeAttribute('src');
+    $('pvText').textContent = text || '文案会显示在这里，换行也会保留。'; $('pvText').className = text ? '' : 'muted';
+    $('saveBtn').textContent = busy ? '正在保存…' : editing ? '保存修改' : '加入消息组'; $('saveBtn').disabled = busy || over || !text;
+  }
+  function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
+  function resetForm() { editing = null; $('draft').value = ''; setImage(null); drawGroups(); drawForm(); }
+  async function startEdit(i) {
+    const dirty = $('draft').value.trim() && $('draft').value !== (editing ? editing.g.message : '');
+    if (dirty && !await ask('放弃还没保存的内容？', '右侧正在编辑的文案会被替换。', '放弃并继续', true)) return;
+    setImage(null); editing = { i, g: groups[i] }; $('draft').value = groups[i].message || ''; drawGroups(); drawForm();
+    $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
+  }
+  // 接口按序号操作：动手前确认该序号仍是同一组，避免两人同时操作时改错
+  async function same(i, g) {
+    const fresh = await api('/api/groups'), f = fresh[i];
+    if (f && f.message === g.message && f.image === g.image) return;
+    groups = fresh; if (editing) editing = null; drawGroups(); drawForm();
+    throw new Error('消息组刚被别人改过，已刷新，请重新操作');
+  }
+  const delGroup = guard(async (i) => {
+    const g = groups[i];
+    if (!await ask('删除这组消息？', '「' + (g.message || '').split('\n')[0].slice(0, 30) + '」会从随机池中移除，无法恢复。', '删除', true)) return;
+    await same(i, g); await api('/api/groups/' + i, { method: 'DELETE' });
+    if (editing) resetForm(); toast('已删除'); await loadGroups();
+  });
+  const saveGroup = guard(async () => {
+    if ($('saveBtn').disabled) return;
+    busy = true; drawForm(); const wasEdit = !!editing;
+    try {
+      if (editing) { await same(editing.i, editing.g); await api('/api/groups/' + editing.i, json('PATCH', { message: $('draft').value })); }
+      else { const fd = new FormData(); fd.append('message', $('draft').value.trim()); if (imageFile) fd.append('file', imageFile); await api('/api/groups', { method: 'POST', body: fd }); }
+      resetForm(); toast(wasEdit ? '已保存' : '已加入消息组'); await loadGroups();
+    } finally { busy = false; drawForm(); }
+  });
+  const sendNow = guard(async () => {
+    const b = $('sendBtn'); if (b.disabled) return;
+    const list = await api('/api/users'); groups = await api('/api/groups'); drawGroups();
+    if (!list.length) { toast('还没有订阅用户，没有可发送的对象'); return; }
+    if (!await ask('现在发给全部 ' + list.length + ' 位用户？', (groups.length ? '会从 ' + groups.length + ' 组消息里随机抽一组' : '目前没有消息组，会发送默认提醒') + '，马上发出。发出后无法撤回。', '确认群发')) return;
+    b.disabled = true; b.textContent = '发送中…';
+    try { const r = await fetch('/api/send-now', { method: 'POST' }); if (r.status === 401) { location.href = '/login'; return; } if (!r.ok) throw 0; toast('群发已执行完，个别失败会记录在日志'); }
+    catch (e) { toast('没有收到结果，消息可能仍在发送。请先查看日志，不要马上重发'); }
+    finally { b.disabled = false; b.textContent = '立即群发'; }
+  });
+
+  // ---- 排程 ----
+  const loadSlots = guard(async () => {
+    slots = (await api('/api/schedules')).map((s) => ({ hour: +s.hour, minute: +s.minute })).sort((a, b) => mins(a) - mins(b)); drawSlots(); drawTime();
+  });
+  const part = (h) => h < 5 ? '凌晨' : h < 11 ? '早上' : h < 13 ? '中午' : h < 18 ? '下午' : '晚上';
+  function drawSlots() {
+    $('slotNote').textContent = '每天 ' + slots.length + ' 次，按' + TZ_NAME + '时间。改动会马上生效。';
+    $('slotList').replaceChildren(...(slots.length ? slots.map((s) => {
+      const b = el('button', { className: 'plain red', textContent: '删除', onclick: () => delSlot(s) }); b.setAttribute('aria-label', '删除 ' + hhmm(s));
+      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('span', { className: 'muted', textContent: part(s.hour) }), b);
+    }) : [el('p', { className: 'muted', style: 'padding:20px 0', textContent: '没有排程，目前不会自动发送。请新增一个时间。' })]));
+    drawHint();
+  }
+  const picked = () => { const m = /^(\d\d):(\d\d)/.exec($('time').value); return m ? { hour: +m[1], minute: +m[2] } : null; };
+  function drawHint() {
+    const t = picked(), dup = t && slots.some((s) => mins(s) === mins(t));
+    const near = t && slots.find((s) => { const d = Math.abs(mins(s) - mins(t)); return Math.min(d, 1440 - d) < 60; });
+    $('timeHint').textContent = !t ? '选择一个时间' : dup ? '这个时间已经在排程里' : near ? '离 ' + hhmm(near) + ' 不到一小时，用户可能觉得太频繁' : '每天 ' + hhmm(t) + ' 会多发送一次';
+    $('timeHint').className = dup ? 'red' : 'muted'; $('addTime').disabled = !t || dup;
+  }
+  const addSlot = guard(async (s) => { await api('/api/schedules', json('POST', s)); $('time').value = ''; toast('已加入 ' + hhmm(s)); await loadSlots(); });
+  const delSlot = guard(async (s) => { await api('/api/schedules/' + s.hour + '/' + s.minute, { method: 'DELETE' }); toast('已删除 ' + hhmm(s), '撤销', () => addSlot(s)); await loadSlots(); });
+
+  // ---- 用户 ----
+  const local = (u) => u.created_at_local ? u.created_at_local.slice(0, 16).replace('T', ' ') : '';
+  const loadUsers = guard(async () => { users = await api('/api/users'); drawUsers(); });
+  function drawUsers() {
+    if (!users) return;
+    const q = $('q').value.trim(), rows = users.filter((u) => String(u.chat_id).includes(q));
+    $('userTitle').textContent = users.length + ' 位订阅用户'; $('thTime').textContent = '订阅时间（' + TZ_NAME + '）';
+    $('userEmpty').hidden = !!rows.length; $('userEmpty').textContent = users.length ? '没有符合的用户，试试更短的数字。' : '还没有人订阅。用户向 bot 发送 /start 后会出现在这里。';
+    $('userRows').replaceChildren(...rows.map((u) => {
+      const b = el('button', { className: 'plain red', textContent: '移除', onclick: () => delUser(u.chat_id) }); b.setAttribute('aria-label', '移除 ' + u.chat_id);
+      return el('tr', {}, el('th', { scope: 'row', textContent: u.chat_id }), el('td', { textContent: local(u) || '未知' }), el('td', {}, b));
+    }));
+  }
+  const delUser = guard(async (id) => {
+    if (!await ask('移除用户 ' + id + '？', '对方将不再收到群发。除非他自己重新发送 /start，否则无法加回。', '移除用户', true)) return;
+    await api('/api/users/' + id, { method: 'DELETE' }); toast('已移除'); await loadUsers();
+  });
+  function exportCsv() {
+    if (!users) return;
+    const rows = [['chat_id', 'created_at_utc', 'created_at_local(short)', 'tz'], ...users.map((u) => [u.chat_id, u.created_at || '', local(u), u.tz || ''])];
+    const url = URL.createObjectURL(new Blob([rows.map((r) => r.map((x) => '"' + String(x).replaceAll('"', '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    el('a', { href: url, download: 'subscribed_users.csv' }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // ---- 绑定 ----
+  $('draft').oninput = drawForm; $('saveBtn').onclick = saveGroup; $('cancelBtn').onclick = resetForm; $('sendBtn').onclick = sendNow;
+  $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast('图片超过 10MB'); e.target.value = ''; return; } setImage(f); drawForm(); };
+  $('clearImage').onclick = () => { setImage(null); drawForm(); };
+  $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
+  $('time').oninput = drawHint; $('addTime').onclick = () => { const t = picked(); if (t) addSlot(t); };
+  $('q').oninput = drawUsers; $('csv').onclick = exportCsv;
+  window.addEventListener('hashchange', route); setInterval(drawTime, 30000);
+  drawForm(); route();
 </script>
 </body>
 </html>
@@ -596,28 +668,34 @@ ADMIN_HTML = r'''
 
 LOGIN_HTML = r'''
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Login</title>
+  <title>登录 · MONOAUD 群发后台</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap"/>
   <style>
-    body{ font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial; margin:0; background:#0b1320; color:#eef2ff; display:flex; align-items:center; justify-content:center; min-height:100vh; }
-    form{ width:min(92vw,420px); background:#121d33; border:1px solid #223054; border-radius:14px; padding:22px; }
-    h1{ margin:0 0 12px; font-size:18px; }
-    label{ font-size:12px; opacity:.85; display:block; margin:10px 0 6px; }
-    input,button{ width:100%; padding:10px 12px; border-radius:10px; border:1px solid #334770; background:#0f1a2d; color:#eaf0ff; }
-    button{ margin-top:12px; background:#2546f2; border-color:#2546f2; cursor:pointer; }
-    .err{ color:#ff8f8f; margin:8px 0 0; font-size:13px; min-height:1.2em; }
+    *{ box-sizing:border-box; }
+    body{ margin:0; min-height:100vh; padding:24px; display:flex; align-items:center; justify-content:center; background:#10332A; color:#12211C; font:16px/1.6 Manrope,'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }
+    svg{ position:fixed; inset:0; width:100%; height:100%; }
+    form{ position:relative; width:100%; max-width:400px; background:#fff; border-radius:18px; padding:36px 32px; }
+    h1{ margin:0; font-size:26px; line-height:1.3; font-weight:800; } p{ margin:4px 0 0; color:#4A5D55; }
+    label{ display:block; font-weight:500; margin:18px 0 6px; }
+    input,button{ display:block; width:100%; min-height:48px; padding:0 14px; border:1px solid #8FA099; border-radius:10px; background:#fff; font:inherit; color:#12211C; }
+    button{ margin-top:22px; border:0; background:#0A6B50; color:#fff; font-weight:700; cursor:pointer; } button:hover{ filter:brightness(.95); }
+    :focus-visible{ outline:3px solid #E09A00; outline-offset:2px; }
+    .err{ color:#A8321B; margin-top:14px; } .err:empty{ display:none; }
   </style>
 </head>
 <body>
+  <svg aria-hidden="true" viewBox="0 0 1360 860" preserveAspectRatio="xMidYMax slice"><circle cx="680" cy="640" r="430" fill="#FFC64D"/><path d="M0 640 L250 540 L470 640 L760 500 L1040 630 L1360 520 V860 H0Z" fill="#0A6B50"/><path d="M0 760 L380 670 L820 780 L1360 680 V860 H0Z" fill="#0B2821"/></svg>
   <form method="post" action="/login">
-    <h1>Admin Login</h1>
-    <label>Username</label><input name="username" autocomplete="username" required />
-    <label>Password</label><input name="password" type="password" autocomplete="current-password" required />
-    <button>Login</button>
-    <div class="err">%ERR%</div>
+    <h1>MONOAUD 群发后台</h1>
+    <p>用管理员账号登录</p>
+    <div class="err" role="alert">%ERR%</div>
+    <label for="u">用户名</label><input id="u" name="username" autocomplete="username" required />
+    <label for="p">密码</label><input id="p" name="password" type="password" autocomplete="current-password" required />
+    <button>登录</button>
   </form>
 </body>
 </html>
@@ -688,7 +766,7 @@ app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 async def home(request: Request):
     if not is_logged_in(request):
         return RedirectResponse(url="/login")
-    return HTMLResponse(content=ADMIN_HTML)
+    return HTMLResponse(content=ADMIN_HTML.replace("%TZ%", json.dumps(TIMEZONE)))
 
 @app.get("/login", response_class=HTMLResponse)
 async def login_page():
@@ -699,7 +777,7 @@ async def do_login(request: Request, username: str = Form(...), password: str = 
     if username == ADMIN_USER and password == ADMIN_PASS and ADMIN_PASS:
         request.session["auth"] = "ok"
         return RedirectResponse(url="/", status_code=303)
-    html = LOGIN_HTML.replace("%ERR%", "Invalid username or password.")
+    html = LOGIN_HTML.replace("%ERR%", "用户名或密码不正确。")
     return HTMLResponse(content=html)
 
 @app.post("/logout")
@@ -735,10 +813,10 @@ async def api_add_group(
     if file:
         ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
         if ext not in ALLOWED_IMAGE_EXTS:
-            raise HTTPException(status_code=400, detail="Only JPG, PNG or WEBP images")
+            raise HTTPException(status_code=400, detail="只支持 JPG、PNG、WEBP 图片")
         content = await file.read(MAX_IMAGE_BYTES + 1)
         if len(content) > MAX_IMAGE_BYTES:
-            raise HTTPException(status_code=400, detail="Image must be 10MB or smaller")
+            raise HTTPException(status_code=400, detail="图片不能超过 10MB")
         safe = f"group_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}{ext}"
         dest = os.path.join(MEDIA_DIR, safe)
         with open(dest, "wb") as f:
