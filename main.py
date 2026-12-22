@@ -19,8 +19,9 @@ from starlette.middleware.sessions import SessionMiddleware
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, func, desc
 
-from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+from telegram.ext import ApplicationBuilder, ChatMemberHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram import Update
+from telegram.error import TelegramError
 
 # --- Config & DB ---
 from config import (
@@ -30,7 +31,8 @@ from config import (
     ADMIN_KEY, ADMIN_USER, ADMIN_PASS, SECRET_KEY,
 )
 from db import SessionLocal, init_db
-from models import User
+from models import User, LinkedChat
+from broadcaster import Broadcaster
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger("daily_sender")
@@ -172,6 +174,8 @@ group_manager    = MessageGroupManager(GROUPS_FILE)
 schedule_manager = ScheduleManager(SCHEDULES_FILE, SCHEDULES_DEFAULT)
 
 telegram_app = None
+# 频道发帖后等多久才转发（秒）；期间可以改帖、删帖或在后台取消
+broadcaster  = Broadcaster(delay=int(os.getenv("FORWARD_DELAY", "60")))
 scheduler    = AsyncIOScheduler(
     timezone=TZ,
     job_defaults={"misfire_grace_time": 300, "coalesce": True},  # 迟到 5 分钟内仍会发送
@@ -211,7 +215,38 @@ def render_text_with_ce(src: str):
         return src, None
 
 # ---------------- Telegram handlers ----------------
+async def group_admin_only(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """私聊一律放行；群组里只有管理员可以用 /start、/stop、/test。"""
+    chat, user, sender = update.effective_chat, update.effective_user, update.effective_message.sender_chat
+    if chat.type == "private":
+        return True
+    broadcaster.see_chat(chat)
+    if sender and sender.id == chat.id:     # 匿名管理员
+        return True
+    try:
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        return member.status in ("creator", "administrator")
+    except TelegramError as e:
+        logger.warning(f"查询群管理员失败: {e}")
+        return False
+
+async def on_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """bot 被加入 / 移出频道或群组时自动登记。"""
+    change = update.my_chat_member
+    if change.chat.type != "private":
+        broadcaster.see_chat(change.chat, active=change.new_chat_member.status not in ("left", "kicked"))
+
+async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    broadcaster.on_post(update.channel_post)
+
+async def on_group_migrated(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg = update.effective_message
+    if msg.migrate_to_chat_id:
+        broadcaster.migrate(msg.chat.id, msg.migrate_to_chat_id)
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await group_admin_only(update, context):
+        return
     chat_id = update.effective_chat.id
     if user_manager.is_subscribed(chat_id):
         await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
@@ -220,6 +255,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("✅ Cheers for jumpin’ on the MONOAUD Bot, mate! We’ll sling ya the latest promos as soon as they drop — stay tuned for the good stuff！")
 
 async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await group_admin_only(update, context):
+        return
     chat_id = update.effective_chat.id
     if user_manager.is_subscribed(chat_id):
         user_manager.remove(chat_id)
@@ -228,6 +265,8 @@ async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.effective_message.reply_text("❌ G’day mate 👋 You haven’t joined the MONOAUD Bot yet! Subscribe now to get the latest promos, free chips, and hot offers straight to your Telegram. Don’t miss out!")
 
 async def cmd_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await group_admin_only(update, context):
+        return
     await update.effective_message.reply_text("⏳ 正在发送测试消息...")
     # 只发给执行命令的人；群发请用后台的 Send Random Now
     await send_daily_message(only_chat_id=update.effective_chat.id)
@@ -256,7 +295,7 @@ async def cmd_ce_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(html, parse_mode="HTML")
 
 # ---------------- Core sending ----------------
-async def send_daily_message(only_chat_id: Optional[int] = None):
+async def send_daily_message(only_chat_id: Optional[int] = None, kind: str = "schedule", wait: bool = True):
     group   = group_manager.random()
     image   = None
     message = None
@@ -273,26 +312,30 @@ async def send_daily_message(only_chat_id: Optional[int] = None):
 
     text, parse_mode = render_text_with_ce(message)
 
-    targets = [only_chat_id] if only_chat_id is not None else user_manager.all_chat_ids()
-    for uid in targets:
+    photo = {"ref": image}      # 第一次上传后改用 file_id，不再重复上传
+
+    async def send(uid: int):
+        if not image:
+            await telegram_app.bot.send_message(chat_id=uid, text=text, parse_mode=parse_mode)
+            return
+        if photo["ref"] == image:
+            with open(image, "rb") as fp:
+                m = await telegram_app.bot.send_photo(chat_id=uid, photo=fp, caption=text, parse_mode=parse_mode)
+            if m.photo:
+                photo["ref"] = m.photo[-1].file_id
+        else:
+            await telegram_app.bot.send_photo(chat_id=uid, photo=photo["ref"], caption=text, parse_mode=parse_mode)
+
+    if only_chat_id is not None:        # /test：不进发送记录
         try:
-            if image:
-                with open(image, "rb") as fp:
-                    await telegram_app.bot.send_photo(
-                        chat_id=uid,
-                        photo=fp,
-                        caption=text,
-                        parse_mode=parse_mode  # 只有用到 CE 才是 "HTML"
-                    )
-            else:
-                await telegram_app.bot.send_message(
-                    chat_id=uid,
-                    text=text,
-                    parse_mode=parse_mode
-                )
-            logger.info(f"✅ 已发送给 {uid}")
-        except Exception as e:
-            logger.error(f"发送给 {uid} 失败: {e}")
+            await send(only_chat_id)
+        except TelegramError as e:
+            logger.error(f"测试发送失败: {e}")
+        return
+    bid = broadcaster.create(kind=kind, snippet=message[:200])
+    task = broadcaster.spawn(broadcaster.run(bid, user_manager.all_chat_ids(), send))
+    if wait:
+        await task
 
 # ---------------- Auth helpers ----------------
 def is_logged_in(request: Request) -> bool:
@@ -334,7 +377,7 @@ ADMIN_HTML = r'''
     .plain{ border:0; background:transparent; } .red{ color:var(--danger); }
     .muted{ color:var(--muted); } .small{ font-size:14px; }
     .card{ background:var(--panel); border:1px solid var(--line); border-radius:14px; }
-    input[type=time],input[type=search],textarea{ display:block; width:100%; min-height:48px; padding:10px 14px; border:1px solid var(--field); border-radius:10px; background:#fff; }
+    input[type=time],input[type=search],select,textarea{ display:block; width:100%; min-height:48px; padding:10px 14px; border:1px solid var(--field); border-radius:10px; background:#fff; }
     textarea{ resize:vertical; } input[type=time]{ min-height:56px; font-size:22px; font-weight:700; }
     .lab{ display:block; font-weight:500; margin-bottom:6px; }
 
@@ -374,6 +417,14 @@ ADMIN_HTML = r'''
     .bubble img{ display:block; width:100%; max-height:220px; object-fit:cover; } .bubble div{ padding:10px 14px; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; }
     .row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 
+    .chan{ padding:20px 24px; display:flex; flex-direction:column; gap:14px; } .off{ opacity:.65; }
+    .chk{ display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; overflow-wrap:anywhere; } .chk input{ width:20px; height:20px; flex:none; accent-color:var(--green); }
+    .checks{ display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:0 16px; }
+    .tag{ display:inline-block; padding:2px 10px; border-radius:6px; font-size:14px; font-weight:500; background:#E3EAE7; color:#42544D; white-space:nowrap; }
+    .tag.go{ background:var(--tint); color:#074A38; } .tag.warn{ background:#FCE9C2; color:#6B4500; } .tag.bad{ background:#F7DDD7; color:#8A2513; }
+    .log{ padding:18px 24px; display:flex; flex-direction:column; gap:10px; } .log .what{ overflow-wrap:anywhere; }
+    .nums{ display:flex; flex-wrap:wrap; gap:4px 24px; font-variant-numeric:tabular-nums; } .nums b{ font-size:20px; font-weight:800; }
+    .meter{ height:6px; border-radius:3px; background:#DEE6E3; overflow:hidden; } .meter i{ display:block; height:100%; background:var(--green); }
     .slots{ padding:8px 24px; } .slot{ display:flex; align-items:center; gap:20px; padding:16px 0; } .slot + .slot{ border-top:1px solid #DEE6E3; }
     .slot b{ font-size:34px; line-height:1.2; font-weight:800; font-variant-numeric:tabular-nums; } .slot span{ flex:1; }
     .empty{ padding:28px 24px; }
@@ -392,7 +443,8 @@ ADMIN_HTML = r'''
     @media (max-width:720px){
       body{ padding-bottom:84px; } main{ padding:16px; } .bar{ padding:8px 16px; } .bar form button{ border:0; }
       nav{ position:fixed; left:0; right:0; bottom:0; z-index:5; background:#fff; border-top:1px solid var(--line); padding:8px 12px calc(12px + env(safe-area-inset-bottom)); }
-      nav a{ flex:1; padding:11px 0; }
+      nav a{ flex:1; padding:11px 0; font-size:15px; }
+      .chan,.log{ padding:16px; }
       .panel{ gap:20px; } .band{ padding:20px; gap:14px; } .band > *{ flex:1 1 100%; } .next{ font-size:52px; }
       .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } .side{ padding:20px 16px; }
       .msg img{ width:100%; height:150px; } .msg .pic{ width:100%; } .txt{ flex-basis:100%; }
@@ -406,7 +458,7 @@ ADMIN_HTML = r'''
 <body>
   <header><div class="bar">
     <div class="brand">MONOAUD 群发后台</div>
-    <nav aria-label="主导航"><a href="#groups">消息组</a><a href="#schedules">排程</a><a href="#users">用户</a></nav>
+    <nav aria-label="主导航"><a href="#groups">消息组</a><a href="#schedules">排程</a><a href="#chats">频道</a><a href="#logs">记录</a><a href="#users">用户</a></nav>
     <form action="/logout" method="post"><button class="plain">退出登录</button></form>
   </div></header>
 
@@ -456,6 +508,29 @@ ADMIN_HTML = r'''
           <button class="primary" id="addTime">加入排程</button>
         </section>
       </div>
+    </div>
+
+    <div class="panel" id="p-chats" hidden>
+      <div><h1>频道与群组</h1><p class="muted" id="chatNote">正在读取…</p></div>
+      <div class="cols">
+        <div class="wide stack" id="channelList"></div>
+        <div class="side" style="padding:0;gap:20px">
+          <section class="card stack" style="padding:24px">
+            <h2>连接新的</h2>
+            <p><b>频道：</b>把 bot 设为管理员，它会自动出现在这里。</p>
+            <p><b>群组：</b>把 bot 加进群，它会自动出现在这里。</p>
+            <p class="muted">bot 早就在里面、但这里没显示？在频道发一帖，或在下面填写。</p>
+            <div><label class="lab" for="ref">频道或群组</label><input type="search" id="ref" placeholder="@用户名 或 -100 开头的 ID"/></div>
+            <button class="primary" id="addChat">连接</button>
+          </section>
+          <section class="card" style="padding:20px 24px"><h2 id="groupHead">群组</h2><div id="chatGroups"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-logs" hidden>
+      <div><h1>发送记录</h1><p class="muted">最近 50 次。送达表示 Telegram 已收下，不代表对方看过。</p></div>
+      <div class="stack" id="logList"></div>
     </div>
 
     <div class="panel" id="p-users" hidden>
@@ -513,13 +588,17 @@ ADMIN_HTML = r'''
   }
 
   // ---- 切换页面 ----
+  const PAGES = ['groups', 'schedules', 'chats', 'logs', 'users'];
+  const current = () => PAGES.find((x) => '#' + x === location.hash) || 'groups';
   function route() {
-    const name = ['groups', 'schedules', 'users'].find((x) => '#' + x === location.hash) || 'groups';
-    for (const x of ['groups', 'schedules', 'users']) $('p-' + x).hidden = x !== name;
+    const name = current();
+    for (const x of PAGES) $('p-' + x).hidden = x !== name;
     document.querySelectorAll('nav a').forEach((a) => a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
     window.scrollTo(0, 0);
     if (name === 'groups') { loadGroups(); loadSlots(); }
     if (name === 'schedules') loadSlots();
+    if (name === 'chats') loadChats();
+    if (name === 'logs') loadLogs();
     if (name === 'users') loadUsers();
   }
 
@@ -600,8 +679,8 @@ ADMIN_HTML = r'''
     if (!list.length) { toast('还没有订阅用户，没有可发送的对象'); return; }
     if (!await ask('现在发给全部 ' + list.length + ' 位用户？', (groups.length ? '会从 ' + groups.length + ' 组消息里随机抽一组' : '目前没有消息组，会发送默认提醒') + '，马上发出。发出后无法撤回。', '确认群发')) return;
     b.disabled = true; b.textContent = '发送中…';
-    try { const r = await fetch('/api/send-now', { method: 'POST' }); if (r.status === 401) { location.href = '/login'; return; } if (!r.ok) throw 0; toast('群发已执行完，个别失败会记录在日志'); }
-    catch (e) { toast('没有收到结果，消息可能仍在发送。请先查看日志，不要马上重发'); }
+    try { const r = await fetch('/api/send-now', { method: 'POST' }); if (r.status === 401) { location.href = '/login'; return; } if (!r.ok) throw 0; toast('已开始群发', '查看进度', () => { location.hash = '#logs'; }); }
+    catch (e) { toast('没有收到结果，消息可能仍在发送。请先看发送记录，不要马上重发'); }
     finally { b.disabled = false; b.textContent = '立即群发'; }
   });
 
@@ -627,6 +706,75 @@ ADMIN_HTML = r'''
   }
   const addSlot = guard(async (s) => { await api('/api/schedules', json('POST', s)); $('time').value = ''; toast('已加入 ' + hhmm(s)); await loadSlots(); });
   const delSlot = guard(async (s) => { await api('/api/schedules/' + s.hour + '/' + s.minute, { method: 'DELETE' }); toast('已删除 ' + hhmm(s), '撤销', () => addSlot(s)); await loadSlots(); });
+
+  // ---- 频道与群组 ----
+  let chats = [], subs = 0;
+  const loadChats = guard(async () => { const d = await api('/api/chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
+  const setChat = guard(async (c, change) => {
+    try { await api('/api/chats/' + c.id, json('PATCH', change)); toast('已保存，对之后的新帖子生效'); } finally { await loadChats(); }
+  });
+  const check = (text, on, change) => el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => change(e.target.checked) }), el('span', { textContent: text }));
+  const leaveBtn = (c) => { const b = el('button', { className: 'plain red', textContent: '移除', onclick: () => leaveChat(c) }); b.setAttribute('aria-label', '移除 ' + c.title); return b; };
+  function drawChats(delay) {
+    const chans = chats.filter((c) => c.kind === 'channel'), grps = chats.filter((c) => c.kind === 'group');
+    $('chatNote').textContent = '在频道发帖后，bot 会等 ' + delay + ' 秒再自动转发。这段时间内可以改帖、删帖，或在「记录」里取消。';
+    $('channelList').replaceChildren(...(chans.length ? chans.map((c) => {
+      const live = c.to_users || c.targets.length;
+      const card = el('article', { className: 'card chan' + (c.active ? '' : ' off') },
+        el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: c.title }), el('span', { className: 'tag ' + (!c.active ? 'bad' : live ? 'go' : ''), textContent: !c.active ? 'bot 已不在频道里' : live ? '自动转发中' : '未开启转发' })), leaveBtn(c)),
+        check('转给全部个人订阅者（' + subs + ' 位）', c.to_users, (on) => setChat(c, { to_users: on })));
+      const box = el('div', {}, el('div', { className: 'lab', textContent: '转给这些群组' }));
+      if (grps.length) {
+        const all = grps.every((g) => c.targets.includes(g.id));
+        const list = el('div', { className: 'checks' });
+        if (grps.length > 1) list.append(check('全部群组', all, (on) => setChat(c, { targets: on ? grps.map((g) => g.id) : [] })));
+        list.append(...grps.map((g) => check(g.title + (g.active ? '' : '（bot 已不在群里）'), c.targets.includes(g.id), (on) => setChat(c, { targets: on ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) }))));
+        box.append(list);
+      } else box.append(el('p', { className: 'muted', textContent: '还没有群组。把 bot 加进群后会显示在这里。' }));
+      const sel = el('select', { id: 'mode' + c.id, onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: '显示来自哪个频道（浏览数会一起计算）' }), el('option', { value: 'copy', textContent: '隐藏来源，像 bot 自己发的（不计浏览数）' }));
+      sel.value = c.mode;
+      card.append(box, el('div', {}, el('label', { className: 'lab', htmlFor: 'mode' + c.id, textContent: '转发方式' }), sel));
+      return card;
+    }) : [el('div', { className: 'card empty muted', textContent: '还没有连接频道。把 bot 设为频道管理员，就会出现在这里。' })]));
+    $('groupHead').textContent = '群组（' + grps.length + '）';
+    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'head' + (g.active ? '' : ' off') }, el('span', { textContent: g.title + (g.active ? '' : '（bot 已不在群里）'), style: 'overflow-wrap:anywhere' }), leaveBtn(g))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: '还没有群组' })]));
+  }
+  const leaveChat = guard(async (c) => {
+    if (!await ask('移除「' + c.title + '」？', 'bot 会退出这个' + (c.kind === 'channel' ? '频道' : '群组') + '，不再收发消息。要恢复，需重新把 bot 加进去。', '移除并退出', true)) return;
+    await api('/api/chats/' + c.id, { method: 'DELETE' }); toast('已移除'); await loadChats();
+  });
+  const addChat = guard(async () => {
+    const ref = $('ref').value.trim(); if (!ref) { $('ref').focus(); return; }
+    const r = await api('/api/chats', json('POST', { ref })); $('ref').value = ''; toast('已连接 ' + r.title); await loadChats();
+  });
+
+  // ---- 发送记录 ----
+  let logTimer;
+  const STATUS = { pending: ['等待发送', 'warn'], sending: ['发送中', 'go'], done: ['已完成', 'go'], stopped: ['已停止', ''], interrupted: ['中断', 'bad'], failed: ['失败', 'bad'], skipped: ['没有转发', ''] };
+  const when = (iso) => new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  const loadLogs = guard(async () => {
+    clearTimeout(logTimer); const rows = await api('/api/broadcasts');
+    if (current() !== 'logs') return;
+    $('logList').replaceChildren(...(rows.length ? rows.map((r) => {
+      const [label, tone] = STATUS[r.status] || [r.status, ''], busy = r.status === 'pending' || r.status === 'sending';
+      const from = r.kind === 'channel' ? '频道：' + r.source : r.kind === 'manual' ? '手动群发' : '定时发送';
+      const head = el('div', { className: 'head' }, el('div', { className: 'row' }, el('span', { className: 'tag ' + tone, textContent: label }), el('span', { className: 'muted', textContent: when(r.created_at) + ' · ' + from })));
+      if (busy) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? '取消' : '停止', onclick: () => stopLog(r) }));
+      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: r.snippet }));
+      if (r.total) {
+        const num = (n, t) => el('span', {}, el('b', { textContent: n }), ' ' + t), bar = el('i'); bar.style.width = ((r.sent + r.blocked + r.failed) / r.total * 100) + '%';
+        if (r.status === 'sending') card.append(el('div', { className: 'meter' }, bar));
+        card.append(el('div', { className: 'nums' }, num(r.sent + ' / ' + r.total, '送达'), num(r.blocked, '已拉黑或移除 bot'), num(r.failed, '失败')));
+      }
+      if (r.note) card.append(el('p', { className: 'small muted', textContent: r.note }));
+      return card;
+    }) : [el('div', { className: 'card empty muted', textContent: '还没有记录。下一次群发后会显示在这里。' })]));
+    if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+  });
+  const stopLog = guard(async (r) => {
+    if (r.status === 'sending' && !await ask('停止这次发送？', '已经发出的无法撤回，还没发的用户不会再收到。', '停止发送', true)) return;
+    try { await api('/api/broadcasts/' + r.id + '/stop', { method: 'POST' }); toast('已停止'); } finally { await loadLogs(); }
+  });
 
   // ---- 用户 ----
   const local = (u) => u.created_at_local ? u.created_at_local.slice(0, 16).replace('T', ' ') : '';
@@ -658,7 +806,7 @@ ADMIN_HTML = r'''
   $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('time').oninput = drawHint; $('addTime').onclick = () => { const t = picked(); if (t) addSlot(t); };
-  $('q').oninput = drawUsers; $('csv').onclick = exportCsv;
+  $('q').oninput = drawUsers; $('csv').onclick = exportCsv; $('addChat').onclick = addChat;
   window.addEventListener('hashchange', route); setInterval(drawTime, 30000);
   drawForm(); route();
 </script>
@@ -730,6 +878,10 @@ async def lifespan(app: FastAPI):
     telegram_app.add_handler(CommandHandler("test", cmd_test))
     telegram_app.add_handler(CommandHandler("ce_ids", cmd_ce_ids))
     telegram_app.add_handler(CommandHandler("ce_test", cmd_ce_test))
+    telegram_app.add_handler(ChatMemberHandler(on_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER))
+    telegram_app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST & ~filters.StatusUpdate.ALL, on_channel_post))
+    telegram_app.add_handler(MessageHandler(filters.StatusUpdate.MIGRATE, on_group_migrated))
+    broadcaster.bot = telegram_app.bot
 
     if not scheduler.running:
         scheduler.start()
@@ -742,11 +894,25 @@ async def lifespan(app: FastAPI):
         logger.info(f"⏰ 已添加计划任务: {int(s.get('hour', 9)):02d}:{int(s.get('minute', 0)):02d}")
 
     async def run_bot():
-        await telegram_app.initialize()
-        await telegram_app.start()
-        if getattr(telegram_app, "updater", None):
-            await telegram_app.updater.start_polling()
-    asyncio.create_task(run_bot())
+        try:
+            await telegram_app.initialize()
+            await telegram_app.start()
+            broadcaster.resume()
+            await telegram_app.updater.start_polling(
+                allowed_updates=["message", "edited_message", "channel_post", "my_chat_member"])
+        except Exception:
+            logger.exception("❌ Bot 启动失败，请检查 BOT_TOKEN 和网络")
+            return
+        # 以前在群里用 /start 订阅过的群组，补登记到「频道与群组」
+        with SessionLocal() as db:
+            known = set(db.scalars(select(LinkedChat.chat_id)))
+        for cid in user_manager.all_chat_ids():
+            if cid < 0 and cid not in known:
+                try:
+                    broadcaster.see_chat(await telegram_app.bot.get_chat(cid))
+                except TelegramError as e:
+                    logger.warning(f"读取群组 {cid} 失败: {e}")
+    broadcaster.spawn(run_bot())
     logger.info("✅ Startup complete: admin + bot running")
 
     yield
@@ -754,8 +920,13 @@ async def lifespan(app: FastAPI):
     try: scheduler.shutdown(wait=False)
     except Exception: pass
     if telegram_app:
-        try:    await telegram_app.stop()
-        except: pass
+        try:
+            if telegram_app.updater.running:
+                await telegram_app.updater.stop()
+            await telegram_app.stop()
+            await telegram_app.shutdown()
+        except Exception as e:
+            logger.warning(f"关闭 bot 时出错: {e}")
 
 # ---------------- App & Routes ----------------
 app = FastAPI(title="Daily Sender Admin", lifespan=lifespan)
@@ -889,7 +1060,77 @@ async def api_reload(request: Request, x_admin_key: Optional[str] = Header(None)
 @app.post("/api/send-now")
 async def api_send_now(request: Request, x_admin_key: Optional[str] = Header(None)):
     require_admin_access(request, x_admin_key)
-    await send_daily_message()
+    await send_daily_message(kind="manual", wait=False)     # 后台执行，进度看发送记录
+    return {"ok": True}
+
+# ---- 频道与群组 ----
+@app.get("/api/chats")
+async def api_chats(request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    return {"chats": broadcaster.chats(), "delay": broadcaster.delay,
+            "users": sum(1 for x in user_manager.all_chat_ids() if x > 0)}
+
+@app.post("/api/chats")
+async def api_add_chat(payload: dict, request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    ref = str(payload.get("ref") or "").strip()
+    ref = re.sub(r"^(https?://)?t\.me/", "@", ref).rstrip("/")
+    if not re.fullmatch(r"@?[A-Za-z]\w{3,31}|-\d{5,20}", ref):
+        raise HTTPException(status_code=400, detail="请填 @用户名 或以 - 开头的 ID")
+    if ref[0] not in "@-":
+        ref = "@" + ref
+    try:
+        chat = await telegram_app.bot.get_chat(int(ref) if ref[0] == "-" else ref)
+        member = await telegram_app.bot.get_chat_member(chat.id, telegram_app.bot.id)
+    except TelegramError:
+        raise HTTPException(status_code=400, detail="找不到，请先把 bot 加进去")
+    if chat.type == "private":
+        raise HTTPException(status_code=400, detail="这是个人账号，不是频道或群组")
+    if member.status in ("left", "kicked") or (chat.type == "channel" and member.status != "administrator"):
+        raise HTTPException(status_code=400, detail="请先把 bot 设为频道管理员" if chat.type == "channel" else "请先把 bot 加进群组")
+    broadcaster.see_chat(chat)
+    return {"ok": True, "title": chat.title}
+
+@app.patch("/api/chats/{chat_id}")
+async def api_edit_chat(chat_id: int, payload: dict, request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    with SessionLocal() as db:
+        row = db.get(LinkedChat, chat_id)
+        if not row or row.kind != "channel":
+            raise HTTPException(status_code=404, detail="找不到这个频道")
+        if "to_users" in payload:
+            row.to_users = payload["to_users"] is True
+        if payload.get("mode") in ("forward", "copy"):
+            row.mode = payload["mode"]
+        if isinstance(payload.get("targets"), list):
+            groups = set(db.scalars(select(LinkedChat.chat_id).where(LinkedChat.kind == "group")))
+            row.targets = json.dumps(sorted(g for g in groups if str(g) in {str(x) for x in payload["targets"]}))
+        db.commit()
+    return {"ok": True}
+
+@app.delete("/api/chats/{chat_id}")
+async def api_leave_chat(chat_id: int, request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    if chat_id >= 0:
+        raise HTTPException(status_code=400, detail="不是频道或群组")
+    try:
+        await telegram_app.bot.leave_chat(chat_id)
+    except TelegramError as e:
+        logger.warning(f"退出 {chat_id} 时出错（可能早已不在里面）: {e}")
+    broadcaster.forget(chat_id)
+    return {"ok": True}
+
+# ---- 发送记录 ----
+@app.get("/api/broadcasts")
+async def api_broadcasts(request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    return broadcaster.recent()
+
+@app.post("/api/broadcasts/{bid}/stop")
+async def api_stop_broadcast(bid: int, request: Request, x_admin_key: Optional[str] = Header(None)):
+    require_admin_access(request, x_admin_key)
+    if not broadcaster.stop(bid):
+        raise HTTPException(status_code=400, detail="这次发送已经结束")
     return {"ok": True}
 
 @app.get("/api/users")
