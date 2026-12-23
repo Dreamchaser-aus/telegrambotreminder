@@ -266,7 +266,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=9"></script>
+<script src="/static/i18n.js?v=10"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -403,7 +403,7 @@
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -625,7 +625,7 @@
   let keys = []; const msgKeys = buttonEditor($('msgButtons'), () => drawForm());
   const media = (n) => '/media/' + encodeURIComponent(n);
   const msgDirty = () => (!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || !sameRows(keys, editing ? editing.buttons : []);
-  const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged) || pfChanged());
+  const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged) || pfChanged() || onceDirty());
   const loadMessages = guard(async () => { const [list] = await Promise.all([b('messages'), loadEmoji()]); messages = list; drawMessages(); drawForm(); drawSetup(); });
   function drawSetup() {
     const reach = subs > 0 || chats.length > 0, steps = [[reach, $t('连接频道或群组'), $t('把 bot 加进去，或让用户向它发送 /start。'), $t('去连接'), () => { location.hash = url(bot.id, 'chats'); }],
@@ -698,18 +698,41 @@
     const tell = () => { hint.textContent = s.via ? $t('转发出去的浏览也会算进频道帖子。对方会看到「转发自」这个频道。') : $t('每个对象收到的是独立的消息，浏览数不会合并。'); };
     way.onchange = () => { s.via = way.value || null; if (s.via) s.targets.add(s.via); tell(); draw(); }; tell();
     draw();
-    return { state: s, fields: [field($t('发哪条消息'), sel), ...(own.length ? [how] : []), box], body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets], via: s.via }) };
+    return { state: s, what: field($t('发哪条消息'), sel), to: [...(own.length ? [how] : []), box], get fields() { return [this.what, ...this.to]; }, body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets], via: s.via }) };
   }
   const describe = (s) => { const from = s.via && chats.find((c) => c.id === s.via), names = s.targets.filter((id) => !from || id !== s.via).map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); if (from) return names.length ? $t('先发到「{0}」，再转发给 {1}', from.title, names.join($t('、'))) : from.title; return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
   const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
+  // 只发一次的内容：关掉弹窗也保留，发出后才清空
+  let once = null; const newOnce = () => { if (once && once.url) URL.revokeObjectURL(once.url); once = { text: '', file: null, url: '', buttons: [] }; }; newOnce();
+  const onceDirty = () => !!once.text.trim() || !!once.file || once.buttons.length > 0;
+  function onceForm() {
+    const o = once, area = el('textarea', { rows: 5, value: o.text, placeholder: $t('输入要发送的内容') }), count = el('span', { className: 'small muted' }), emo = el('button', { type: 'button', className: 'plain emoBtn', textContent: 'Premium emoji', onclick: () => openEmoji(insertAt(area)) });
+    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }), pickText = el('span', { className: 'btn' }), off = el('button', { type: 'button', className: 'plain red', textContent: $t('移除图片') });
+    const pvImg = el('img', { alt: $t('图片预览') }), pvText = el('div'), pvKeys = el('div'), keyBox = el('div');
+    const limit = () => o.file ? 1024 : 4096, text = () => shown(o.text);
+    const draw = () => {
+      count.textContent = text().length + ' / ' + limit(); count.className = text().length > limit() ? 'small red' : 'small muted'; pickText.textContent = o.file ? $t('更换图片') : $t('添加图片'); off.hidden = pvImg.hidden = !o.file; if (o.url) pvImg.src = o.url; else pvImg.removeAttribute('src');
+      pvText.hidden = !!o.file && !text(); rich(pvText, o.text.trim() || $t('文案会显示在这里，换行也会保留。')); pvText.className = text() ? '' : 'muted'; drawKeys(pvKeys, o.buttons);
+    };
+    const setFile = (f) => { if (o.url) URL.revokeObjectURL(o.url); o.file = f || null; o.url = f ? URL.createObjectURL(f) : ''; draw(); };
+    area.oninput = () => { o.text = area.value; draw(); }; file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) setFile(f); }; off.onclick = () => setFile(null);
+    const words = field($t('文案'), area), head = el('div', { className: 'head' }); words.prepend(head); head.append(words.querySelector('label'), count); words.append(emo);
+    const node = el('div', { className: 'stack', style: 'gap:18px' }, words, el('div', { className: 'row' }, el('label', { className: 'pick' }, file, pickText), off, el('span', { className: 'small muted', textContent: $t('JPG、PNG、WEBP，10MB 以内') })),
+      el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('按钮') }), keyBox), el('div', {}, el('div', { className: 'lab', textContent: $t('用户会看到') }), el('div', { className: 'chat' }, el('div', { className: 'bubble' }, pvImg, pvText), pvKeys)));
+    buttonEditor(keyBox, draw).set(o.buttons); draw();
+    return { node, check() { if (!text() && !o.file) throw new Error($t('请填写文案或添加图片')); if (text().length > limit()) throw new Error($t('超出 Telegram 上限，请删减。{0}', o.file ? $t('带图片时最多 1024 字。') : '')); } };
+  }
   const sendNow = guard(async () => {
-    await refreshAll(); if (!messages.length) { toast($t('还没有消息，请先新增一条')); return; }
-    const p = destPicker({}), name = bot.name;
-    form($t('用「{0}」立即群发', name), $t('发出后无法撤回。'), p.fields, $t('下一步'), async () => {
-      const d = p.body(); if (!d.to_users && !d.targets.length) throw new Error($t('请至少选一个发送对象'));
-      const m = messages.find((x) => x.id === d.message_id);
-      if (!await ask($t('确定用「{0}」发送？', name), $t('内容：{0}。发给：{1}。', m ? $t('「{0}」', first(m.text)) : $t('随机抽一条'), describe(d)), $t('确认群发'))) throw new Error($t('还没有发送'));
-      await b('sends', 'POST', d); toast($t('已开始群发'), $t('查看进度'), () => { location.hash = url(bot.id, 'logs'); });
+    await Promise.all([refreshAll(), loadEmoji()]); const p = destPicker({}), name = bot.name, o = onceForm(); let fresh_ = !messages.length || onceDirty();
+    const tabs = el('div', { className: 'tabs seg', role: 'group' }), one = el('button', { type: 'button', textContent: $t('写新的，只发这次') }), old = el('button', { type: 'button', textContent: $t('用已保存的消息'), disabled: !messages.length }), note = el('p', { className: 'small muted', textContent: $t('不会存进「消息」，排程也不会抽到。') });
+    tabs.setAttribute('aria-label', $t('发哪条消息')); tabs.append(old, one);
+    const swap = (x) => { fresh_ = x; one.setAttribute('aria-pressed', x); old.setAttribute('aria-pressed', !x); o.node.hidden = note.hidden = !x; p.what.hidden = x; }; one.onclick = () => swap(true); old.onclick = () => swap(false); swap(fresh_);
+    form($t('用「{0}」立即群发', name), $t('发出后无法撤回。'), [el('div', {}, tabs, note), o.node, p.what, ...p.to], $t('下一步'), async () => {
+      const d = p.body(), now_ = fresh_; if (now_) o.check(); if (!d.to_users && !d.targets.length) throw new Error($t('请至少选一个发送对象'));
+      const m = messages.find((x) => x.id === d.message_id), what = now_ ? (once.text.trim() ? $t('「{0}」', first(once.text)) : $t('一张图片')) : m ? $t('「{0}」', first(m.text)) : $t('随机抽一条');
+      if (!await ask($t('确定用「{0}」发送？', name), $t('内容：{0}。发给：{1}。', what, describe(d)), $t('确认群发'))) throw new Error($t('还没有发送'));
+      if (now_) { const fd = new FormData(); fd.append('text', once.text.trim()); fd.append('buttons', JSON.stringify(cleanRows(once.buttons))); fd.append('to', JSON.stringify(d)); if (once.file) fd.append('file', once.file); await b('sends/once', 'POST', fd); newOnce(); } else await b('sends', 'POST', d);
+      toast($t('已开始群发'), $t('查看进度'), () => { location.hash = url(bot.id, 'logs'); });
     });
   });
 
