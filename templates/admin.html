@@ -58,6 +58,7 @@
     .kEdit{ margin-top:12px; padding:14px; border-radius:8px; background:var(--ground); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; } .kEdit > .full{ grid-column:1/-1; } .kEdit .lab{ font-size:14px; margin-bottom:4px; } .kEdit .head{ flex-wrap:wrap; align-items:flex-end; gap:8px; } .kEdit .head > div:first-child{ flex:none; } .moves{ display:grid; grid-template-columns:repeat(4,44px); gap:6px; } .moves button{ padding:0; } .moves svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .seg{ margin:0; max-width:420px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:4px; } .figs{ display:flex; flex-wrap:wrap; gap:16px 40px; } .whereRow{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #EBEDF1; } .whereRow > span:first-child{ min-width:0; overflow-wrap:anywhere; } td .rowActs{ display:inline-flex; flex-wrap:wrap; justify-content:flex-end; }
     #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
+    .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
@@ -265,7 +266,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=8"></script>
+<script src="/static/i18n.js?v=9"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -737,6 +738,7 @@
   // ================= 频道与群组 =================
   const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
   const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast($t('已保存，对之后的新帖子生效')); } finally { await loadChats(); } });
+  const setQuiet = guard(async (g, on) => { try { await b('chats/' + g.id + '/quiet', 'PUT', { on }); toast(on ? $t('已开启，之后的加入和离开提示会自动删除') : $t('已关闭，之后会照常显示提示')); } finally { await loadChats(); } });
   const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => leaveChat(c) }), $t('移除 {0}', c.title));
   function drawChats(delay) {
     const chans = chats.filter((c) => c.kind === 'channel'), grps = chats.filter((c) => c.kind === 'group');
@@ -753,7 +755,7 @@
       card.append(box, field($t('转发方式'), sel)); return card;
     }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有连接频道') }), el('p', { className: 'muted', textContent: $t('在 Telegram 把 {0} 设为频道管理员，它就会出现在这里。', bot.username ? '@' + bot.username : $t('这个 bot')) }))]));
     $('groupHead').textContent = $t('群组（{0}）', grps.length);
-    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'head' + (g.active ? '' : ' off') }, el('span', { textContent: g.title + (g.active ? '' : $t('（bot 已不在群里）')), style: 'overflow-wrap:anywhere' }), leaveBtn(g))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: $t('还没有群组') })]));
+    $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'grp' + (g.active ? '' : ' off') }, el('div', { className: 'head' }, el('b', { textContent: g.title + (g.active ? '' : $t('（bot 已不在群里）')), style: 'overflow-wrap:anywhere' }), leaveBtn(g)), check($t('隐藏加入和离开的提示'), g.quiet, (v) => setQuiet(g, v)), ...(g.quiet && g.quiet_fail ? [el('p', { className: 'small red', textContent: $t('删除失败，请在 Telegram 给 bot 开启「删除消息」权限') })] : []))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: $t('还没有群组') })]));
   }
   const leaveChat = guard(async (c) => { if (!await ask($t('移除「{0}」？', c.title), c.kind === 'channel' ? $t('「{0}」会退出这个频道，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', bot.name) : $t('「{0}」会退出这个群组，相关排程也不再发到这里。要恢复，需重新把 bot 加进去。', bot.name), $t('移除并退出'), true)) return; await b('chats/' + c.id, 'DELETE'); toast($t('已移除')); await loadChats(); });
   const addChat = guard(async () => { const ref = $('ref').value.trim(); if (!ref) { $('ref').focus(); return; } const r = await b('chats', 'POST', { ref }); $('ref').value = ''; toast($t('已连接 {0}', r.title)); await loadChats(); });
