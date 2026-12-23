@@ -84,6 +84,9 @@ def reload_jobs():
 async def lifespan(_: FastAPI):
     init_db()
     migrate()
+    for name in os.listdir(config.MEDIA_DIR):       # 上次没发完就重启，留下的一次性图片
+        if name.startswith("once_"):
+            drop_image(name)
     with SessionLocal() as db:
         rows = [(b.id, b.enabled) for b in db.scalars(select(Bot))]
     for bot_id, enabled in rows:
@@ -468,14 +471,14 @@ def check_text(text) -> str:
     return text
 
 
-async def save_image(file: UploadFile, bot_id: int) -> str:
+async def save_image(file: UploadFile, bot_id: int, prefix: str = "") -> str:
     ext = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
     if ext not in IMAGE_EXTS:
         raise HTTPException(400, "只支持 JPG、PNG、WEBP 图片")
     data = await file.read(MAX_IMAGE + 1)
     if len(data) > MAX_IMAGE:
         raise HTTPException(400, "图片不能超过 10MB")
-    name = f"b{bot_id}_{uuid.uuid4().hex}{ext}"
+    name = f"{prefix}b{bot_id}_{uuid.uuid4().hex}{ext}"
     with open(os.path.join(config.MEDIA_DIR, name), "wb") as f:
         f.write(data)
     return name
@@ -940,6 +943,27 @@ async def api_send_now(payload: dict, r: BotRunner = Depends(need_bot), me: Me =
     with SessionLocal() as db:
         d = destination(db, r, payload)
     return {"ok": True, "id": r.broadcast("manual", d["message_id"], d["to_users"], d["targets"], actor=me.name, via=d["via"])}
+
+
+@app.post("/api/b/{bot_id}/sends/once")
+async def api_send_once(text: str = Form(""), buttons: str = Form("[]"), to: str = Form(...), file: Optional[UploadFile] = File(None),
+                        r: BotRunner = Depends(need_bot), me: Me = Depends(need_login)):
+    """写好就发，只发这一次：不会加入已保存的消息，排程也抽不到。"""
+    need_running(r)
+    text, rows = lines(text).strip(), clean_buttons(buttons)
+    if not text and not file:
+        raise HTTPException(400, "请填写文案或添加图片")
+    check_length(text, bool(file))
+    try:
+        where = json.loads(to)
+        where = {k: where.get(k) for k in ("to_users", "targets", "via")}
+    except (ValueError, AttributeError):
+        raise HTTPException(400, "请至少选一个发送对象")
+    with SessionLocal() as db:
+        d = destination(db, r, where)
+    image = await save_image(file, r.id, "once_") if file else None
+    return {"ok": True, "id": r.broadcast("manual", None, d["to_users"], d["targets"], actor=me.name, via=d["via"],
+                                          once={"text": text, "image": image, "rows": rows})}
 
 
 @app.post("/api/b/{bot_id}/sends/{sid}/stop")

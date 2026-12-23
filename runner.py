@@ -665,19 +665,38 @@ class BotRunner:
         return "频道不支持 bot 发送 Premium emoji，频道里显示的是普通 emoji" if lost else ""
 
     def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "",
-                  via: Optional[int] = None) -> int:
-        """建立记录并在后台发送。"""
-        msg = self.pick(message_id)
+                  via: Optional[int] = None, once: Optional[dict] = None) -> int:
+        """建立记录并在后台发送。once 是只发这一次的内容 (text, image, rows)，不在已保存的消息里，发完就删掉图片。"""
+        msg = None if once else self.pick(message_id)
         people = self.audience(to_users, targets)
-        problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg else "没有发送对象" if not people else ""
-        sid = self.create(kind=kind, actor=actor, snippet=render_text(msg.text, self.alts(), True)[0][:200] if msg else "", status="skipped" if problem else "pending", note=problem)
+        problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg and not once else "没有发送对象" if not people else ""
+        text = once["text"] if once else msg.text if msg else ""
+        snippet = render_text(text, self.alts(), True)[0][:200] or ("（图片、视频或其他内容）" if once else "")
+        sid = self.create(kind=kind, actor=actor, snippet=snippet, status="skipped" if problem else "pending", note=problem)
         if not problem:
-            c = self.content(msg)
+            c = {**once, "alts": self.alts(), "username": self.bot.username} if once else self.content(msg)
             c["via"] = via
-            self.spawn(self._start_send(sid, people, c))
+            self.spawn(self._start_send(sid, people, c, bool(once)))
+        elif once:
+            self._drop(once["image"])
         return sid
 
-    async def _start_send(self, sid: int, people: List[int], c: dict):
+    @staticmethod
+    def _drop(image: Optional[str]):
+        if image:
+            try:
+                os.remove(os.path.join(config.MEDIA_DIR, image))
+            except OSError:
+                pass
+
+    async def _start_send(self, sid: int, people: List[int], c: dict, once: bool = False):
+        try:
+            await self._send_all(sid, people, c)
+        finally:
+            if once:
+                self._drop(c["image"])
+
+    async def _send_all(self, sid: int, people: List[int], c: dict):
         via = c["via"]
         if via in people:
             people = [via] + [x for x in people if x != via]        # 频道一定要最先发
