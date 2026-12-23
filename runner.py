@@ -93,6 +93,7 @@ class BotRunner:
         self._photo_ids = {}                # 自动回复的图片只上传一次
         self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
         self.checking = {"running": False, "chat": "", "total": 0, "done": 0, "inside": 0, "waiting": 0, "error": ""}
+        self.quiet_fail = set()             # 想删「xx 加入了群组」但没有权限的群组
         self._facts = {}                    # 频道人数等，缓存一分钟
         self.names = {"running": False, "total": 0, "done": 0, "waiting": 0}
 
@@ -380,6 +381,7 @@ class BotRunner:
             if forget:
                 db.execute(delete(Chat).where(Chat.bot_id == self.id, Chat.chat_id == chat_id))
                 db.execute(delete(Member).where(Member.bot_id == self.id, Member.chat_id == chat_id))
+                db.execute(delete(Meta).where(Meta.key == self.quiet_key(chat_id)))
             db.commit()
 
     def migrate(self, old: int, new: int):
@@ -392,6 +394,9 @@ class BotRunner:
                 db.delete(row)
                 if not db.scalar(select(Member.user_id).where(Member.bot_id == self.id, Member.chat_id == new).limit(1)):
                     db.execute(update(Member).where(Member.bot_id == self.id, Member.chat_id == old).values(chat_id=new))
+            if db.get(Meta, self.quiet_key(old)):
+                db.merge(Meta(key=self.quiet_key(new), value="1"))
+                db.execute(delete(Meta).where(Meta.key == self.quiet_key(old)))
             self._retarget(db, lambda ids: sorted({new if x == old else x for x in ids}) if old in ids else ids)
             db.commit()
 
@@ -432,6 +437,35 @@ class BotRunner:
         if m.left_chat_member and not m.left_chat_member.is_bot:
             u = m.left_chat_member
             self.note_member(m.chat.id, u.id, u.full_name, u.username, False, m.date)
+        with SessionLocal() as db:
+            quiet = db.get(Meta, self.quiet_key(m.chat.id))
+        if quiet:
+            self.spawn(self.hide(m.chat.id, m.message_id))      # 先记录再删，删得慢也不耽误其他消息
+
+    def quiet_key(self, chat_id: int) -> str:
+        return f"quiet:{self.id}:{chat_id}"
+
+    async def hide(self, chat_id: int, message_id: int):
+        for _ in range(3):
+            try:
+                await self.bot.delete_message(chat_id, message_id)
+                self.quiet_fail.discard(chat_id)
+            except RetryAfter as e:
+                await asyncio.sleep(e.retry_after + 1)
+                continue
+            except (BadRequest, Forbidden) as e:
+                if "not found" not in e.message.lower():        # 找不到 = 已经被别人删了
+                    self.quiet_fail.add(chat_id)
+                    logger.warning("删除 %s 的加入提示失败: %s", chat_id, e)
+            except TelegramError as e:
+                logger.warning("删除 %s 的加入提示失败，重试: %s", chat_id, e)
+                await asyncio.sleep(1)
+                continue
+            return
+
+    async def can_hide(self, chat_id: int) -> bool:
+        me = await self.bot.do_api_request("getChatMember", api_kwargs={"chat_id": chat_id, "user_id": self.bot.id})
+        return me["status"] == "administrator" and bool(me.get("can_delete_messages"))
 
     async def is_inside(self, chat_id: int, user_id: int) -> bool:
         try:

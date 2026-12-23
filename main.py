@@ -353,7 +353,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
         for model in (Send, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Member, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
-        db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"])))
+        db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"]) | Meta.key.like(f"quiet:{bot_id}:%")))
         db.delete(row)
         db.commit()
     runner = runners.pop(bot_id, None)
@@ -837,8 +837,10 @@ async def api_set_photo(file: UploadFile = File(...), r: BotRunner = Depends(nee
 @app.get("/api/b/{bot_id}/chats")
 def api_chats(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
+        quiet = set(db.scalars(select(Meta.key).where(Meta.key.like(f"quiet:{r.id}:%"))))
         chats = [{"id": str(c.chat_id), "kind": c.kind, "title": c.title, "active": c.active, "to_users": c.to_users,
-                  "targets": [str(x) for x in json.loads(c.targets)], "mode": c.mode}
+                  "targets": [str(x) for x in json.loads(c.targets)], "mode": c.mode,
+                  "quiet": r.quiet_key(c.chat_id) in quiet, "quiet_fail": c.chat_id in r.quiet_fail}
                  for c in db.scalars(select(Chat).where(Chat.bot_id == r.id).order_by(Chat.title))]
     return {"chats": chats, "delay": r.delay, "users": r.subscriber_count()}
 
@@ -877,6 +879,33 @@ def api_edit_chat(chat_id: int, payload: dict, r: BotRunner = Depends(need_bot))
             groups = db.scalars(select(Chat.chat_id).where(Chat.bot_id == r.id, Chat.kind == "group"))
             c.targets = json.dumps(sorted(g for g in groups if str(g) in want))
         db.commit()
+    return {"ok": True}
+
+
+@app.put("/api/b/{bot_id}/chats/{chat_id}/quiet")
+async def api_quiet_chat(chat_id: int, payload: dict, r: BotRunner = Depends(need_bot)):
+    """自动删除群组里「xx 加入了群组 / 离开了群组」的提示。"""
+    on = payload.get("on") is True
+    with SessionLocal() as db:
+        c = db.get(Chat, (r.id, chat_id))
+        if not c or c.kind != "group":
+            raise HTTPException(404, "找不到这个群组")
+    if on:
+        need_running(r)
+        try:
+            allowed = await r.can_hide(chat_id)
+        except TelegramError as e:
+            logger.warning("读取 %s 的权限失败: %s", chat_id, e)
+            raise HTTPException(400, "读不到这个群组的权限，请确认 bot 还在群里")
+        if not allowed:
+            raise HTTPException(400, "请先在 Telegram 把 bot 设为这个群组的管理员，并开启「删除消息」权限")
+    with SessionLocal() as db:
+        if on:
+            db.merge(Meta(key=r.quiet_key(chat_id), value="1"))
+        else:
+            db.execute(delete(Meta).where(Meta.key == r.quiet_key(chat_id)))
+        db.commit()
+    r.quiet_fail.discard(chat_id)
     return {"ok": True}
 
 
