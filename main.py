@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -20,8 +21,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, desc, func, select
 from starlette.middleware.sessions import SessionMiddleware
-from telegram import Bot as TelegramBot
-from telegram.error import InvalidToken, TelegramError
+from telegram import Bot as TelegramBot, InputFile
+from telegram.error import InvalidToken, RetryAfter, TelegramError, TimedOut
 
 import config
 import security
@@ -748,6 +749,89 @@ async def api_delete_schedule(sid: int, r: BotRunner = Depends(need_bot)):
 def need_running(r: BotRunner):
     if not r.app:
         raise HTTPException(400, "bot 没有在运行")
+
+
+# ---- bot 在 Telegram 的公开资料（直接读写 Telegram，后台不另存） ----
+PROFILE = {"name": (64, "名字"), "description": (512, "简介"), "about": (120, "短介绍")}
+
+
+def refusal(e: TelegramError) -> str:
+    if isinstance(e, RetryAfter):
+        minutes = math.ceil(e.retry_after / 60)
+        return f"Telegram 限制了更改次数，请 {math.ceil(minutes / 60)} 小时后再试" if minutes > 90 else f"Telegram 限制了更改次数，请 {minutes} 分钟后再试"
+    if isinstance(e, TimedOut):
+        return "连接 Telegram 超时，可能已经更改，请刷新页面确认"
+    return f"Telegram 没有接受：{e.message}"
+
+
+@app.get("/api/b/{bot_id}/profile")
+async def api_profile(r: BotRunner = Depends(need_bot)):
+    need_running(r)
+    try:
+        name, long, short = await asyncio.gather(r.bot.get_my_name(), r.bot.get_my_description(), r.bot.get_my_short_description())
+    except TelegramError as e:
+        logger.warning("读取 bot 资料失败: %s", type(e).__name__)
+        raise HTTPException(502, "读不到 Telegram 上的资料，请重试")
+    return {"name": name.name, "description": long.description, "about": short.short_description}
+
+
+@app.patch("/api/b/{bot_id}/profile")
+async def api_edit_profile(payload: dict, r: BotRunner = Depends(need_bot), me: Me = Depends(need_login)):
+    """只改有传来的栏位。逐个更改，其中一个失败不影响其他。"""
+    need_running(r)
+    fields = {}
+    for key, (limit, label) in PROFILE.items():
+        if key not in payload:
+            continue
+        text = lines(str(payload[key] or "")).strip()
+        if key != "description":
+            text = " ".join(text.split())
+        if len(text.encode("utf-16-le")) // 2 > limit:
+            raise HTTPException(400, f"{label}不能超过 {limit} 个字")
+        fields[key] = text
+    if "name" in fields:
+        need_owner(me)
+        if not fields["name"]:
+            raise HTTPException(400, "请填写名字")
+    calls = {"name": r.bot.set_my_name, "description": r.bot.set_my_description, "about": r.bot.set_my_short_description}
+    out = {"saved": {}, "errors": {}}
+    for key, text in fields.items():
+        try:
+            await calls[key](text)
+            out["saved"][key] = text
+        except TelegramError as e:
+            logger.warning("bot %s 更改 %s 失败: %s", r.id, key, e)
+            out["errors"][key] = refusal(e)
+    return out
+
+
+@app.post("/api/b/{bot_id}/photo")
+async def api_set_photo(file: UploadFile = File(...), r: BotRunner = Depends(need_bot), _: Me = Depends(need_owner)):
+    """更换 bot 头像。Telegram 只收 JPG，浏览器已先裁成正方形并转好。"""
+    need_running(r)
+    data = await file.read(MAX_IMAGE + 1)
+    if len(data) > MAX_IMAGE:
+        raise HTTPException(400, "图片不能超过 10MB")
+    if not data.startswith(b"\xff\xd8"):
+        raise HTTPException(400, "头像必须是 JPG 图片")
+    try:
+        await r.bot.do_api_request("setMyProfilePhoto", api_kwargs={
+            "photo": {"type": "static", "photo": "attach://picture"}, "picture": InputFile(data, filename="photo.jpg")})
+    except TelegramError as e:
+        logger.warning("bot %s 更换头像失败: %s", r.id, e)
+        raise HTTPException(400, refusal(e))
+
+    def current():
+        with SessionLocal() as db:
+            row = db.get(Meta, f"avatar:{r.id}")
+            return row.value if row else ""
+    old = current()
+    for wait in (0, 1, 2):          # Telegram 有时要过一下才给出新头像
+        await asyncio.sleep(wait)
+        await r.sync_avatar()
+        if current() != old:
+            break
+    return {"ok": True}
 
 
 @app.get("/api/b/{bot_id}/chats")
