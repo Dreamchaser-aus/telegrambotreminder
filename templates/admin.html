@@ -57,6 +57,7 @@
     .kbd{ display:flex; flex-direction:column; gap:6px; } .kRow{ display:flex; gap:6px; } .kBtn{ flex:1; min-width:0; min-height:44px; padding:0 8px; border:1px solid var(--edge); border-radius:7px; font-size:15px; } .kBtn > span{ overflow:hidden; text-overflow:ellipsis; } .kBtn[aria-pressed=true]{ border-color:var(--act); box-shadow:0 0 0 1px var(--act); background:var(--soft); } .kBtn.over{ box-shadow:-4px 0 0 var(--act); } .kPlus{ flex:0 0 44px; padding:0; border-style:dashed; color:var(--muted); font-size:20px; font-weight:400; } .kPlus.over{ background:var(--soft); border-color:var(--act); } .kNew{ width:100%; border-style:dashed; font-weight:400; }
     .kEdit{ margin-top:12px; padding:14px; border-radius:8px; background:var(--ground); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; } .kEdit > .full{ grid-column:1/-1; } .kEdit .lab{ font-size:14px; margin-bottom:4px; } .kEdit .head{ flex-wrap:wrap; align-items:flex-end; gap:8px; } .kEdit .head > div:first-child{ flex:none; } .moves{ display:grid; grid-template-columns:repeat(4,44px); gap:6px; } .moves button{ padding:0; } .moves svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .seg{ margin:0; max-width:420px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:4px; } .figs{ display:flex; flex-wrap:wrap; gap:16px 40px; } .whereRow{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #EBEDF1; } .whereRow > span:first-child{ min-width:0; overflow-wrap:anywhere; } td .rowActs{ display:inline-flex; flex-wrap:wrap; justify-content:flex-end; }
+    #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
@@ -86,7 +87,7 @@
       #sidebar{ position:fixed; inset:0 auto 0 0; z-index:20; width:min(310px,86vw); height:auto; transform:translateX(-100%); visibility:hidden; transition:transform .2s,visibility .2s; } #sidebar.open{ transform:none; visibility:visible; } #shade.open{ display:block; position:fixed; inset:0; z-index:19; background:rgb(20 25 38/.55); }
       .top{ padding:14px 16px 0; } .topRow{ gap:12px; padding-bottom:14px; flex-wrap:wrap; } .top h1{ font-size:20px; } .top .face{ width:40px; height:40px; font-size:21px; } .topText p{ font-size:14px; } #sendBtn{ flex:1 1 100%; order:9; }
       nav{ position:fixed; inset:auto 0 0; z-index:10; gap:2px; background:#fff; border-top:1px solid var(--line); padding:6px 8px calc(8px + env(safe-area-inset-bottom)); } nav a,nav a:hover{ flex:1; padding:13px 0; border-radius:8px; text-align:center; color:var(--ink); font-size:13px; white-space:nowrap; background:transparent; } nav a[aria-current]{ background:var(--soft); color:var(--brand); }
-      main{ padding:18px 16px 110px; } .panel{ gap:18px; } .pad,.chan,.log{ padding:18px 16px; } .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } #composer{ position:static; } h1{ font-size:21px; }
+      #rpTabs{ display:grid; grid-template-columns:1fr 1fr; } main{ padding:18px 16px 110px; } .panel{ gap:18px; } .pad,.chan,.log{ padding:18px 16px; } .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } #composer{ position:static; } h1{ font-size:21px; }
       .guide{ padding:14px 16px; } .gRow{ grid-template-columns:minmax(0,1fr); gap:0; } .gName{ min-height:44px; } .gRow > :empty{ display:none; } .axis span:nth-child(even):not(.nowTag){ display:none; }
       .botRow{ padding:16px; } .botRow > .row:last-child{ grid-column:1/-1; } .botRow > .last{ grid-column:1/-1; } .setup{ padding:18px 16px; } .setup ol{ grid-template-columns:minmax(0,1fr); gap:14px; }
       .msg{ flex-wrap:wrap; } .msg .pic{ width:100%; } .msg img{ width:100%; height:150px; } .txt{ flex-basis:100%; } .acts{ margin-left:auto; } .slot{ flex-wrap:wrap; padding:14px 16px; } .slot > b{ font-size:30px; width:72px; } .slot .row{ width:100%; padding-left:84px; } 
@@ -173,9 +174,23 @@
     </div>
 
     <div class="panel" id="p-replies" hidden>
-      <div class="cols">
+      <div class="tabs seg" id="rpTabs" role="group" aria-label="选择回复"></div>
+      <div class="cols" id="pfCols" hidden>
+        <section class="wide card pad stack" style="gap:20px">
+          <p class="muted" id="pfNote">直接更改 Telegram 上的公开资料。</p>
+          <div id="pfOwner" class="row" style="gap:16px 20px;align-items:flex-end"><div><div class="lab">头像</div><div class="row"><span id="pfFace"></span><label class="pick"><input type="file" id="pfFile" accept="image/jpeg,image/png,image/webp"/><span class="btn">更换头像</span></label></div></div>
+            <div style="flex:1 1 240px"><div class="head"><label class="lab" for="pfName">bot 名字</label><span class="small muted" id="pfNameN"></span></div><input type="text" id="pfName" autocomplete="off"/></div></div>
+          <div><div class="head"><label class="lab" for="pfDesc">简介（Description）</label><span class="small muted" id="pfDescN"></span></div><textarea id="pfDesc" rows="7" aria-describedby="pfDescH"></textarea><p class="small muted" id="pfDescH">还没按 START 的人，打开 bot 就会看到。只能放文字和普通 emoji。</p></div>
+          <div><div class="head"><label class="lab" for="pfAbout">短介绍（About）</label><span class="small muted" id="pfAboutN"></span></div><textarea id="pfAbout" rows="2" aria-describedby="pfAboutH" style="min-height:0"></textarea><p class="small muted" id="pfAboutH">显示在 bot 的个人资料页。</p></div>
+          <p class="red" id="pfErr" role="alert" style="white-space:pre-line" hidden></p>
+          <div class="row"><button class="primary" id="pfSave">保存到 Telegram</button><button class="plain" id="pfReset">还原</button><span class="small muted" id="pfState" role="status"></span></div>
+        </section>
+        <section class="side"><div class="lab" style="margin:0">按 START 之前会看到</div>
+          <div class="chat"><div class="bubble" style="margin:0 auto;border-radius:12px"><div class="pfPic">简介图片在 BotFather 设置</div><div id="pfPv" style="overflow-wrap:anywhere"></div></div><div class="pvRow" style="margin:14px auto 0"><span class="primary_">START</span></div></div>
+          <div class="card pad"><h2>更换简介图片</h2><p class="muted">Telegram 不允许后台更换这张图片，只能到 BotFather 设置：</p><ol class="pfSteps"><li>发送 /mybots，选择这个 bot</li><li>按 Edit Bot，再按 Edit Description Picture</li><li>上传 640 × 360 的图片</li></ol><a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener">打开 BotFather</a></div></section>
+      </div>
+      <div class="cols" id="rpCols">
         <section class="wide card pad stack" style="gap:18px">
-          <div class="tabs" id="rpTabs" role="group" aria-label="选择回复" style="margin:0"></div>
           <p class="muted" id="rpNote"></p>
           <div><div class="head"><label class="lab" for="rpText">文案</label><span class="small muted" id="rpCount"></span></div><textarea id="rpText" rows="6"></textarea><button class="plain emoBtn" id="rpEmo" type="button">Premium emoji</button></div>
           <div class="row"><label class="pick"><input type="file" id="rpFile" accept="image/jpeg,image/png,image/webp"/><span class="btn" id="rpImgLabel">添加图片（可选）</span></label>
@@ -250,7 +265,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=7"></script>
+<script src="/static/i18n.js?v=8"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -387,7 +402,7 @@
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -538,14 +553,20 @@
   function rpChanged(k) { const s = saved[k], d = drafts[k]; return !!s && !!d && (d.text.trim() !== s.text || d.image !== s.image || !!d.file || !sameRows(d.buttons, s.buttons)); }
   const loadReplies = guard(async () => { if (!KINDS.some(rpChanged)) { saved = await b('replies'); for (const k of KINDS) drafts[k] = fresh(k); } await loadEmoji(); drawReply(); });
   function drawReply() {
+    if (rpKind === 'profile') { drawTabs(); loadProfile(); return; }
     const d = drafts[rpKind]; $('rpText').value = d.text; $('rpErr').hidden = true; $('rpNote').textContent = RP[rpKind][1];
     rpKeys.set(d.buttons);
     drawReplyState();
   }
   const rpKeys = buttonEditor($('rpButtons'), () => drawReplyState());
+  function drawTabs() {
+    const all = ['profile', ...KINDS], name = (k) => k === 'profile' ? $t('START 之前') : RP[k][0], ch = (k) => k === 'profile' ? pfChanged() : rpChanged(k);
+    $('rpTabs').replaceChildren(...all.map((k) => { const x = el('button', { type: 'button', textContent: name(k) + (ch(k) ? ' •' : ''), onclick: () => { rpKind = k; drawReply(); $('rpTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === rpKind); if (ch(k)) label(x, name(k) + $t('，还没保存')); return x; }));
+    $('pfCols').hidden = rpKind !== 'profile'; $('rpCols').hidden = rpKind === 'profile';
+  }
   function drawReplyState() {
+    drawTabs();
     const d = drafts[rpKind], text = shown(d.text), src = d.url || (d.image ? media(d.image) : ''), max = src ? 1024 : 4096, over = text.length > max, changed = rpChanged(rpKind);
-    $('rpTabs').replaceChildren(...KINDS.map((k) => { const x = el('button', { type: 'button', textContent: RP[k][0] + (rpChanged(k) ? ' •' : ''), onclick: () => { rpKind = k; drawReply(); $('rpTabs').querySelector('[aria-pressed=true]').focus(); } }); x.setAttribute('aria-pressed', k === rpKind); if (rpChanged(k)) label(x, RP[k][0] + $t('，还没保存')); return x; }));
     $('rpCount').textContent = text.length + ' / ' + max; $('rpCount').className = over ? 'small red' : 'small muted';
     $('rpImgLabel').textContent = src ? $t('更换图片') : $t('添加图片（可选）'); $('rpNoImg').hidden = !src;
     $('rpPvImg').hidden = !src; if (src) $('rpPvImg').src = src; else $('rpPvImg').removeAttribute('src');
@@ -561,12 +582,49 @@
   };
   function rpImage(f) { const d = drafts[rpKind]; if (d.url) URL.revokeObjectURL(d.url); d.file = f; d.url = f ? URL.createObjectURL(f) : ''; if (!f) d.image = null; $('rpFile').value = ''; drawReplyState(); }
 
+  // ================= bot 公开资料 =================
+  let pf = null, pfd = null, pfBusy = false, pfTurn = 0; const PF = { name: ['pfName', 64], description: ['pfDesc', 512], about: ['pfAbout', 120] };
+  const pfDiff = () => pf && pfd ? Object.keys(PF).filter((k) => pfd[k].trim() !== pf[k]) : [];
+  function pfChanged() { return !!pfd && (pfDiff().length > 0 || !!pfd.photo); }
+  function resetProfile() { if (pfd && pfd.url) URL.revokeObjectURL(pfd.url); pfd = pf && { ...pf, photo: null, url: '' }; $('pfErr').hidden = true; }
+  async function loadProfile() {
+    if (pfChanged() || pfBusy) { fillProfile(); return; }
+    const turn_ = ++pfTurn; pf = null; resetProfile(); drawProfile();
+    try { const r = await b('profile'); if (turn_ !== pfTurn) return; pf = r; resetProfile(); fillProfile(); } catch (e) { if (e !== STALE && turn_ === pfTurn) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; $('pfState').textContent = ''; } }
+  }
+  function fillProfile() { for (const k in PF) $(PF[k][0]).value = pfd[k]; drawProfile(); }
+  function drawProfile() {
+    const ready = !!pfd && !pfBusy; let over = false; $('pfOwner').hidden = !me.owner;
+    for (const k in PF) { const [id, max] = PF[k], n = pfd ? pfd[k].trim().length : 0; $(id).disabled = !ready; if (!pfd) $(id).value = ''; $(id + 'N').textContent = n + ' / ' + max; $(id + 'N').className = n > max ? 'small red' : 'small muted'; if (n > max) over = true; }
+    $('pfFile').disabled = !ready; const f = face(bot); if (pfd && pfd.url) { f.className = 'face photo'; f.replaceChildren(el('img', { src: pfd.url, alt: '' })); } $('pfFace').replaceChildren(f);
+    const text = pfd ? pfd.description.trim() : ''; $('pfPv').textContent = text || $t('简介会显示在这里。'); $('pfPv').className = text ? '' : 'muted'; $('pfPv').style.whiteSpace = 'pre-wrap';
+    const ch = pfChanged(); $('pfSave').disabled = !ready || !ch || over || !pfd.name.trim(); $('pfReset').hidden = !ch || pfBusy; $('pfState').textContent = pfBusy ? $t('正在保存…') : !pfd ? $t('正在读取 Telegram 上的资料…') : ch ? $t('还没保存') : $t('已经是最新的'); drawTabs();
+  }
+  // Telegram 只收 JPG：在浏览器里从中间裁成正方形，再转成 JPG
+  const squareJpg = async (file) => {
+    const pic = await createImageBitmap(file), n = Math.min(pic.width, pic.height), size = Math.min(n, 1024), c = el('canvas', { width: size, height: size }), x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, size, size); x.imageSmoothingQuality = 'high'; x.drawImage(pic, (pic.width - n) / 2, (pic.height - n) / 2, n, n, 0, 0, size, size);
+    if (n < 160) throw new Error('small'); return new Promise((ok, no) => c.toBlob((v) => v ? ok(v) : no(new Error()), 'image/jpeg', .92));
+  };
+  const pickPhoto = async (e) => {
+    const f = e.target.files[0], mine = pfd; e.target.value = ''; if (!f || !mine) return; $('pfErr').hidden = true;
+    try { const v = await squareJpg(f); if (mine !== pfd) return; if (pfd.url) URL.revokeObjectURL(pfd.url); pfd.photo = v; pfd.url = URL.createObjectURL(v); drawProfile(); }
+    catch (x) { $('pfErr').textContent = x.message === 'small' ? $t('图片太小，至少要 160 × 160') : $t('打不开这张图片，请换一张'); $('pfErr').hidden = false; }
+  };
+  const saveProfile = async () => {
+    const owner = bot.id, d = pfd, keys = pfDiff(), errs = [], here = () => bot && bot.id === owner && pfd === d; pfBusy = true; $('pfErr').hidden = true; drawProfile();
+    try { if (keys.length) { const r = await api('/api/b/' + owner + '/profile', 'PATCH', Object.fromEntries(keys.map((k) => [k, d[k]]))); if (here()) for (const k in r.saved) pf[k] = d[k] = r.saved[k]; errs.push(...Object.entries(r.errors).map(([k, v]) => $t('{0}：{1}', { name: $t('bot 名字'), description: $t('简介（Description）'), about: $t('短介绍（About）') }[k], tr(v)))); } } catch (e) { errs.push(e.message); }
+    if (d.photo) try { const fd = new FormData(); fd.append('file', d.photo, 'photo.jpg'); await api('/api/b/' + owner + '/photo', 'POST', fd); if (d.url) URL.revokeObjectURL(d.url); d.photo = null; d.url = ''; await loadMe(); } catch (e) { errs.push($t('{0}：{1}', $t('头像'), e.message)); }
+    pfBusy = false; if (!errs.length) toast($t('已保存到 Telegram'));
+    if (here()) { fillProfile(); if (errs.length) { $('pfErr').textContent = errs.join('\n'); $('pfErr').hidden = false; } } else if (errs.length) toast(errs[0]);
+  };
+
   // ================= 消息 =================
   let editing = null, imageFile = null, imageUrl = '', busy = false;
   let keys = []; const msgKeys = buttonEditor($('msgButtons'), () => drawForm());
   const media = (n) => '/media/' + encodeURIComponent(n);
   const msgDirty = () => (!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || !sameRows(keys, editing ? editing.buttons : []);
-  const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged));
+  const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged) || pfChanged());
   const loadMessages = guard(async () => { const [list] = await Promise.all([b('messages'), loadEmoji()]); messages = list; drawMessages(); drawForm(); drawSetup(); });
   function drawSetup() {
     const reach = subs > 0 || chats.length > 0, steps = [[reach, $t('连接频道或群组'), $t('把 bot 加进去，或让用户向它发送 /start。'), $t('去连接'), () => { location.hash = url(bot.id, 'chats'); }],
@@ -802,7 +860,7 @@
   $('draft').oninput = drawForm; $('saveBtn').onclick = saveMessage; $('cancelBtn').onclick = resetForm; $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } setImage(f); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
-  $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
+  $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; for (const k in PF) $(PF[k][0]).oninput = (e) => { pfd[k] = e.target.value; drawProfile(); }; $('pfFile').onchange = pickPhoto; $('pfSave').onclick = saveProfile; $('pfReset').onclick = () => { resetProfile(); fillProfile(); }; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
   $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
   $('rpEmo').onclick = () => openEmoji(insertAt($('rpText'))); $('draftEmo').onclick = () => openEmoji(insertAt($('draft'))); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
