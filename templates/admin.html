@@ -60,6 +60,7 @@
     #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
     .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
+    span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
     .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; } .pick input:focus-visible + span{ outline:3px solid #F0A400; outline-offset:2px; }
@@ -522,8 +523,46 @@
   // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
   let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
   const shown = (s) => s.trim().replace(CE, (_, id) => alts[id] || '🙂');
-  function ceImg(id) { const alt = alts[id] || '🙂'; if (!alts[id]) return document.createTextNode(alt); return el('img', { className: 'ce', alt, src: '/api/b/' + bot.id + '/emoji/' + id + '/image', loading: 'lazy', onerror() { this.replaceWith(alt); } }); }
-  function rich(node, text) { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceImg(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); node.replaceChildren(...out); }
+  const ceUrl = (id, what) => '/api/b/' + bot.id + '/emoji/' + id + '/' + what;
+  const ceImg = (id) => { const alt = alts[id] || '🙂'; return el('img', { className: 'ce', alt, src: ceUrl(id, 'image'), loading: 'lazy', onerror() { this.replaceWith(alt); } }); };
+  // 预览里会动的 emoji：先放静态图，看得到时才载入动画，看不到就暂停
+  const CALM = matchMedia('(prefers-reduced-motion:reduce)').matches, motions = new Map(); let lottieJs = null, pool = null;
+  const needLottie = () => lottieJs = lottieJs || new Promise((ok, no) => document.head.append(el('script', { src: '/static/lottie_light.min.js', onload: ok, onerror: () => { lottieJs = null; no(new Error('lottie')); } })));
+  function motion(id) {
+    if (!motions.has(id)) {
+      const p = fetch(ceUrl(id, 'motion')).then(async (r) => {
+        if (!r.ok) throw new Error('motion ' + r.status); const type = r.headers.get('content-type'), tint = r.headers.get('x-tint') === '1';
+        if (type.startsWith('application/json')) { const text = await r.text(); await needLottie(); return { kind: 'lottie', text, tint }; }
+        return { kind: type.startsWith('video') ? 'video' : 'img', src: URL.createObjectURL(await r.blob()), tint };
+      });
+      p.catch(() => motions.delete(id)); motions.set(id, p);
+    }
+    return motions.get(id);
+  }
+  const eyes = new IntersectionObserver((list) => { for (const x of list) { const n = x.target; if (x.isIntersecting) startCe(n); else if (n.isConnected) stopCe(n); else { eyes.unobserve(n); if (n.anim) n.anim.destroy(); n.anim = null; n.begun = false; } } });
+  const stopCe = (n) => { if (n.anim) n.anim.pause(); const v = n.querySelector('video'); if (v) v.pause(); };
+  async function startCe(n) {
+    if (n.begun) { if (n.anim) n.anim.play(); const v = n.querySelector('video'); if (v) v.play().catch(() => {}); return; }
+    n.begun = true;
+    try {
+      const m = await motion(n.dataset.id); if (!n.isConnected) { n.begun = false; return; }
+      n.classList.toggle('tint', m.tint);
+      if (m.kind === 'lottie') { const box = el('span'); n.replaceChildren(box); n.anim = lottie.loadAnimation({ container: box, renderer: 'svg', loop: true, autoplay: true, animationData: JSON.parse(m.text) }); }
+      else if (m.kind === 'video') { const v = el('video', { src: m.src, muted: true, loop: true, playsInline: true }); n.replaceChildren(v); v.play().catch(() => {}); }
+      else n.replaceChildren(el('img', { src: m.src, alt: '' }));
+    } catch (e) { n.begun = false; }       // 载入失败就保留静态图
+  }
+  function ceLive(id) {
+    const old = pool && pool.get(id); if (old && old.length) return old.shift();
+    if (CALM) return ceImg(id);
+    const n = el('span', { className: 'ce' }, ceImg(id)); n.dataset.id = id; n.setAttribute('role', 'img'); n.setAttribute('aria-label', alts[id] || '🙂'); eyes.observe(n); return n;
+  }
+  // 打字时会一直重画：沿用原来的 emoji，动画才不会每次从头开始
+  function redraw(box, make) {
+    pool = new Map(); for (const n of box.querySelectorAll('span.ce')) pool.set(n.dataset.id, [...(pool.get(n.dataset.id) || []), n]);
+    try { box.replaceChildren(...make()); } finally { pool = null; } box.querySelectorAll('video').forEach((v) => v.play().catch(() => {}));
+  }
+  function rich(node, text) { redraw(node, () => { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceLive(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); return out; }); }
   async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
   function drawEmoji() {
     $('emoPacks').replaceChildren(...packs.map((p) => el('section', { style: 'margin-top:16px' }, el('div', { className: 'head' }, el('h3', { textContent: p.title }), label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: guard(async () => { await b('emoji/' + p.name, 'DELETE'); await loadEmoji(); drawEmoji(); redrawText(); }) }), $t('移除 {0}', p.title))),
@@ -542,8 +581,8 @@
   const cleanRows = (rows) => rows.map((r) => r.map((x) => { const y = { text: x.text.trim() }; if (x.action) y.action = x.action; else y.url = (x.url || '').trim(); if (x.icon) y.icon = x.icon; if (x.style) y.style = x.style; return y; })).filter((r) => r.length);
   const sameRows = (a, c) => JSON.stringify(cleanRows(a)) === JSON.stringify(cleanRows(c));
   const copyRows = (rows) => JSON.parse(JSON.stringify(rows || []));
-  const face_ = (x) => [...(x.icon ? [ceImg(x.icon), ' '] : []), x.text || $t('按钮文字')];
-  const drawKeys = (box, rows) => box.replaceChildren(...rows.map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { className: x.style === 'primary' ? 'primary_' : x.style || '' }, ...face_(x))))));
+  const face_ = (x, live) => [...(x.icon ? [(live ? ceLive : ceImg)(x.icon), ' '] : []), x.text || $t('按钮文字')];
+  const drawKeys = (box, rows) => redraw(box, () => rows.map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { className: x.style === 'primary' ? 'primary_' : x.style || '' }, ...face_(x, true))))));
   const ARROWS = { left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7' };
   // rows 就是画面上的排列；拖动或用箭头都是在移动 rows 里的位置
   function buttonEditor(box, change) {

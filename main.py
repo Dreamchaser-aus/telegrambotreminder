@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import uuid
+import zlib
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -721,17 +722,70 @@ def api_delete_emoji(name: str, r: BotRunner = Depends(need_bot)):
     return {"ok": True}
 
 
+def check_emoji_id(emoji_id: str) -> str:
+    if not re.fullmatch(r"\d{5,25}", emoji_id):      # 会用在文件名里
+        raise HTTPException(404, "没有预览图")
+    return emoji_id
+
+
+async def find_emoji(r: BotRunner, emoji_id: str) -> dict:
+    found = await r.bot.do_api_request("getCustomEmojiStickers", api_kwargs={"custom_emoji_ids": [emoji_id]})
+    if not found:
+        raise HTTPException(404, "没有预览图")
+    return found[0]
+
+
+def unpack_tgs(data: bytes) -> bytes:
+    """TGS 是压缩过的 Lottie JSON。限制解开后的大小。"""
+    out = zlib.decompressobj(31).decompress(data, 5 * 1024 * 1024)
+    if not isinstance(json.loads(out), dict):
+        raise ValueError
+    return out
+
+
+@app.get("/api/b/{bot_id}/emoji/{emoji_id}/motion")
+async def api_emoji_motion(emoji_id: str, r: BotRunner = Depends(need_bot)):
+    """会动的原图：WEBM 影片、Lottie JSON，或本来就不会动的图片。第一次用到时才下载。"""
+    base = os.path.join(config.MEDIA_DIR, f"emoji_{check_emoji_id(emoji_id)}")
+    path = next((p for p in (base + ".motion", base + ".tint") if os.path.exists(p)), "")
+    if not path:
+        need_running(r)
+        try:
+            async with emoji_slots:
+                x = await find_emoji(r, emoji_id)
+                data = bytes(await (await r.bot.get_file(x["file_id"])).download_as_bytearray())
+            if x.get("is_animated"):
+                data = unpack_tgs(data)
+        except TelegramError:
+            raise HTTPException(503, "暂时读不到预览图")
+        except (ValueError, zlib.error):
+            raise HTTPException(404, "没有预览图")
+        path = base + (".tint" if x.get("needs_repainting") else ".motion")      # tint：颜色跟着文字走
+        temp = f"{path}.{uuid.uuid4().hex}"
+        with open(temp, "wb") as f:
+            f.write(data)
+        os.replace(temp, path)
+    with open(path, "rb") as f:
+        data = f.read()
+    kind = "video/webm" if data[:4] == b"\x1aE\xdf\xa3" else "application/json" if data[:1] == b"{" else "image/png" if data[:4] == b"\x89PNG" else "image/webp"
+    return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=2592000", "X-Content-Type-Options": "nosniff", "X-Tint": "1" if path.endswith(".tint") else "0"})
+
+
 @app.get("/api/b/{bot_id}/emoji/{emoji_id}/image")
 async def api_emoji_image(emoji_id: str, r: BotRunner = Depends(need_bot)):
     """emoji 的静态预览图。第一次用到时才下载，之后读本地的。"""
     with SessionLocal() as db:
         file_id = next((i[2] for p in packs(db, r.id) for i in json.loads(p.items) if i[0] == emoji_id), "")
-    if not file_id:
-        raise HTTPException(404, "没有预览图")
-    path = os.path.join(config.MEDIA_DIR, f"emoji_{emoji_id}")
+    path = os.path.join(config.MEDIA_DIR, f"emoji_{check_emoji_id(emoji_id)}")
     if not os.path.exists(path):
         need_running(r)
         try:
+            if not file_id:         # 没加入过这个 emoji 包，直接问 Telegram
+                x = await find_emoji(r, emoji_id)
+                still = not x.get("is_animated") and not x.get("is_video")
+                file_id = (x.get("thumbnail") or {}).get("file_id") or (x["file_id"] if still else "")
+                if not file_id:
+                    raise HTTPException(404, "没有预览图")
             async with emoji_slots:
                 data = bytes(await (await r.bot.get_file(file_id)).download_as_bytearray())
         except TelegramError:
