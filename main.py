@@ -452,6 +452,16 @@ async def login_step(run) -> dict:
     return poster.status()
 
 
+@app.post("/api/poster/api")
+async def api_poster_keys(payload: dict, _: Me = Depends(need_owner)):
+    api_id, api_hash = str(payload.get("api_id") or "").strip(), str(payload.get("api_hash") or "").strip().lower()
+    if not re.fullmatch(r"[1-9]\d{3,9}", api_id):
+        raise HTTPException(400, "API_ID 是一串数字，请重新复制")
+    if not re.fullmatch(r"[0-9a-f]{32}", api_hash):
+        raise HTTPException(400, "API_HASH 是 32 个英文字母和数字，请完整复制")
+    return await login_step(poster.set_api(api_id, api_hash))
+
+
 @app.post("/api/poster/start")
 async def api_poster_start(payload: dict, _: Me = Depends(need_owner)):
     phone = re.sub(r"[\s()-]", "", str(payload.get("phone") or ""))
