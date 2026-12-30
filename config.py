@@ -8,6 +8,11 @@ BOT_TOKEN  = os.getenv("BOT_TOKEN", "")
 ADMIN_KEY  = os.getenv("ADMIN_KEY", "")  # 可选：兼容旧的 X-Admin-Key
 TIMEZONE   = os.getenv("TZ", "Asia/Kuala_Lumpur")  # 例如 Asia/Kuala_Lumpur / Asia/Shanghai
 
+# 发帖账号（可选）：到 my.telegram.org 申请，用来让 Premium 账号在频道发帖、读取浏览数
+API_ID     = os.getenv("API_ID", "").strip()
+API_ID     = API_ID if API_ID.isdigit() else ""
+API_HASH   = os.getenv("API_HASH", "").strip()
+
 # Admin 登录
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASS = os.getenv("ADMIN_PASS") or os.getenv("ADMIN_KEY", "")

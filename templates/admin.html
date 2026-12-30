@@ -60,6 +60,9 @@
     #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
     .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
+    span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
+    .ceBox{ position:relative; width:100%; max-height:340px; overflow-y:auto; padding:9px 12px; border:1px solid var(--field); border-radius:8px; background:#fff; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; cursor:text; } .ceBox:focus{ outline:3px solid #F0A400; outline-offset:0; } .ceBox.blank::before{ content:attr(data-hint); position:absolute; color:var(--muted); pointer-events:none; }
+    .cePanel{ margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--ground); } .packTabs{ display:flex; gap:4px; overflow-x:auto; padding:3px 3px 8px; } .packTabs button{ flex:none; width:44px; min-height:44px; padding:0; border-color:transparent; font-size:22px; } .packTabs button[aria-pressed=true]{ background:var(--soft); border-color:var(--act); } .packTabs img.ce.ce{ width:28px; height:28px; } .mineList{ max-height:220px; overflow-y:auto; } #emoMine:empty{ display:none; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
     .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; } .pick input:focus-visible + span{ outline:3px solid #F0A400; outline-offset:2px; }
@@ -127,6 +130,10 @@
     <div class="panel" id="p-team" hidden>
       <div class="head"><div><p class="muted">同事只能看到和操作你勾选的 bot，不能新增 bot 或管理账号。</p></div><button class="primary" id="addAcc">新增同事</button></div>
       <div class="stack" id="accList"></div>
+    </div>
+
+    <div class="panel" id="p-poster" hidden>
+      <section class="card pad stack" id="posterBox" style="max-width:640px"></section>
     </div>
 
     <div class="panel" id="p-messages" hidden>
@@ -207,6 +214,7 @@
 
     <div class="panel" id="p-logs" hidden>
       <p class="muted">最近 50 次。送达表示 Telegram 已收下，不代表对方看过。</p>
+      <p class="muted" id="viewNote" hidden></p>
       <div class="stack" id="logList"></div>
     </div>
 
@@ -251,8 +259,9 @@
   <dialog id="where" aria-labelledby="whereTitle"><h2 id="whereTitle"></h2><div id="whereList"></div><div class="btns"><button id="whereClose">关闭</button></div></dialog>
   <dialog id="emo" aria-labelledby="emoTitle">
     <div class="head"><h2 id="emoTitle" style="margin:0">Premium emoji</h2><button id="emoClose">关闭</button></div>
-    <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道里会显示成普通 emoji。</p>
+    <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道要先在「频道群组」页打开「用 Premium 账号发帖」。</p>
     <div id="emoPacks"></div>
+    <div class="emoAdd" id="emoMine"></div>
     <div class="emoAdd"><label class="lab" for="emoRef">加入 emoji 包</label><div class="find" style="margin:0"><input type="text" id="emoRef" placeholder="t.me/addemoji/…"/><button class="primary" id="emoAdd">加入</button></div>
       <p class="small muted">在 Telegram 点一个 Premium emoji，打开它的 emoji 包，再复制分享链接。</p><p class="red" id="emoErr" role="alert" hidden></p></div>
   </dialog>
@@ -266,7 +275,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=10"></script>
+<script src="/static/i18n.js?v=12"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -336,6 +345,7 @@
   const face = (x) => { const f = el('span', { className: 'face' }); f.style.setProperty('--c', x.color); f.setAttribute('aria-hidden', 'true'); fillFace(f, x); return f; };
   const ICONS = {
     team: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2.1.8 3.5 2.8 3.5 5.5',
+    poster: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8L12 3.5Z',
     lang: 'M3 6h10M8 3.5V6M11 6c-.8 4-3.6 7.2-7.5 9M5.5 9.5c1.3 2.4 3.3 4.2 6 5.3M12 20.5l4.5-10 4.5 10M13.6 17h5.8',
     key: 'M8 19a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM11.2 11.3 19.5 3M16 6.5l3 3',
     out: 'M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H14M10 12h11M17.5 8.5 21 12l-3.5 3.5',
@@ -356,11 +366,12 @@
       if (bot && bot.id === x.id) a.setAttribute('aria-current', 'true'); return a;
     }));
     const team = tool(el('a', { href: '#/team' }), 'team', $t('同事账号')); if (view === 'team') team.setAttribute('aria-current', 'page');
+    const star = tool(el('a', { href: '#/poster' }), 'poster', $t('发帖账号')); if (view === 'poster') star.setAttribute('aria-current', 'page');
     const lang = langButton(''); tool(lang, 'lang', lang.textContent);
-    $('sideEnd').replaceChildren(me.owner ? team : tool(el('button', { onclick: changePassword }), 'key', $t('修改我的密码')), lang, el('form', { action: '/logout', method: 'post' }, tool(el('button'), 'out', $t('退出（{0}）', me.name))));
+    $('sideEnd').replaceChildren(...(me.owner ? [team, star] : [tool(el('button', { onclick: changePassword }), 'key', $t('修改我的密码'))]), lang, el('form', { action: '/logout', method: 'post' }, tool(el('button'), 'out', $t('退出（{0}）', me.name))));
     $('nav').replaceChildren(...(bot ? PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
     $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; if (bot) fillFace($('topFace'), bot);
-    $('topName').textContent = bot ? bot.name : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
+    $('topName').textContent = bot ? bot.name : view === 'poster' ? $t('发帖账号') : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
     $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = $t('「{0}」{1}{2}{3}', bot.name, stateOf(bot)[0], bot.error ? $t('：{0}', tr(bot.error)) : '', bot.state === 'off' ? $t('，不会发送也不会接收消息') : '');
     document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
   }
@@ -370,7 +381,7 @@
   function nextOf(plan) { const now = nowMins(), list = [...plan].sort((a, c) => mins(a) - mins(c)), today = list.find((s) => mins(s) > now), n = today || list[0]; return n && { time: hhmm(n), today: !!today, wait: mins(n) - now + (today ? 0 : 1440) }; }
   function drawNext() {
     if (!me) return;
-    if (!bot) { $('topNote').textContent = view === 'team' ? $t('每人用自己的账号登录，只看到分配给他的品牌') : me.bots.length ? $t('{0} 个品牌，共 {1} 位订阅者', me.bots.length, me.bots.reduce((n, x) => n + x.users, 0)) : ''; return; }
+    if (!bot) { $('topNote').textContent = view === 'poster' ? $t('用你的 Premium 账号在频道发帖') : view === 'team' ? $t('每人用自己的账号登录，只看到分配给他的品牌') : me.bots.length ? $t('{0} 个品牌，共 {1} 位订阅者', me.bots.length, me.bots.reduce((n, x) => n + x.users, 0)) : ''; return; }
     const n = nextOf(bot.plan); $('topNote').textContent = !bot.enabled ? $t('已停用') : n ? $t('下一次发送：{0}{1}，还有 {2}', n.today ? $t('今天 ') : $t('明天 '), n.time, span(n.wait)) : $t('没有排程，目前不会自动发送');
   }
   // 一行一个品牌，横向是 24 小时
@@ -396,15 +407,15 @@
   function tick() { drawNext(); if (view === 'overview') drawGuide($('guide'), me.bots, true); if (view === 'schedules' && bot) drawGuide($('guide1'), [bot], false); }
   const stateOf = (x) => ({ running: [$t('运行中'), 'go'], starting: [$t('启动中'), 'warn'], error: [$t('出错'), 'bad'], off: [$t('已停用'), ''] }[x.state]);
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
-  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
+  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), poster: () => loadPoster(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
   async function route() {
     if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(memTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close(); if ($('where').open) $('where').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
-    view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mine = null; for (const x of ['draft', 'rpText']) if ($(x).closePanel) $(x).closePanel(); mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : (a === 'team' || a === 'poster') && me.owner ? a : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
   }
@@ -481,32 +492,170 @@
     form($t('修改我的密码'), '', [field($t('目前的密码'), o), field($t('新密码'), n, $t('至少 10 个字符'))], $t('修改'), async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast($t('密码已修改，其他设备需要重新登录')); });
   }
 
+  // ================= 发帖账号 =================
+  const drawPoster = (d) => {
+    const box = $('posterBox'), a = d.account, p = (t, c) => el('p', { className: c || 'muted', textContent: t });
+    const err = p('', 'red'); err.hidden = true; err.setAttribute('role', 'alert');
+    const act = (btn, run) => async (e) => { if (e) e.preventDefault(); btn.disabled = true; err.hidden = true; try { drawPoster(await run()); } catch (x) { err.textContent = x.message; err.hidden = false; btn.disabled = false; if (/过期|重新开始|expired/.test(x.message)) { const s = await api('/api/poster'); if (!s.step) { drawPoster(s); toast(x.message); } } } };
+    const step = (title, note, name, inp, path, key, yes, back) => {
+      const go = el('button', { className: 'primary', textContent: yes }), f = el('form', { className: 'stack' }, field(name, inp), err, el('div', { className: 'row' }, go));
+      if (back) { const no = el('button', { type: 'button', className: 'plain', textContent: $t('取消') }); no.onclick = act(no, () => api('/api/poster/cancel', 'POST')); f.lastChild.append(no); }
+      f.onsubmit = act(go, () => api('/api/poster/' + path, 'POST', { [key]: inp.value })); box.replaceChildren(el('h2', { textContent: title }), p(note), f); if (back) inp.focus();
+    };
+    if (!d.configured) { box.replaceChildren(el('h2', { textContent: $t('先设置 API_ID 和 API_HASH') }), p($t('到 my.telegram.org 登录，打开「API development tools」申请，再把 API_ID 和 API_HASH 填进 Railway 的环境变量，重新部署后回到这里。')), p($t('这两个值等于密码，不要发给别人。'))); return; }
+    if (!d.can_login) { box.replaceChildren(el('h2', { textContent: $t('先设置 SECRET_KEY') }), p($t('请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料'))); return; }
+    if (d.step === 'code') { const i = input('text', ''); i.inputMode = 'numeric'; i.autocomplete = 'one-time-code'; step($t('输入验证码'), $t('Telegram 已把验证码发到这个账号的 Telegram App，没有的话会用短信。'), $t('验证码'), i, 'code', 'code', $t('下一步'), true); return; }
+    if (d.step === 'password') { const i = input('password', ''); i.autocomplete = 'off'; step($t('输入两步验证密码'), $t('这个账号开了两步验证。密码只用来登录，不会保存。'), $t('两步验证密码'), i, 'password', 'password', $t('登录'), true); return; }
+    if (a && !d.error) {
+      const off = el('button', { className: 'plain red', textContent: $t('登出并移除') });
+      off.onclick = async () => { if (await ask($t('移除发帖账号？'), $t('之后频道帖子会改由 bot 发送，Premium emoji 会变成普通 emoji，浏览数也不再更新。'), $t('登出并移除'), true)) act(off, () => api('/api/poster', 'DELETE'))(); };
+      box.replaceChildren(el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: a.name || '@' + a.username }), el('div', { className: 'row', style: 'gap:2px 10px' }, tag(a.premium ? $t('Premium 有效') : $t('没有 Premium'), a.premium ? 'go' : 'bad'), el('span', { className: 'small muted', textContent: [a.username ? '@' + a.username : '', a.phone].filter(Boolean).join('　') }))), off), err,
+        ...(a.premium ? [] : [p($t('这个账号没有 Premium，发出的 Premium emoji 会变成普通 emoji。'), 'red')]),
+        el('ol', { className: 'pfSteps', style: 'margin:0' }, ...[$t('在 Telegram 把这个账号设为频道管理员，开启「发布消息」权限。'), $t('到品牌的「频道群组」页，打开「用 Premium 账号发帖」。'), $t('之后排程和立即群发发到这个频道时，就会用这个账号发帖。')].map((x) => el('li', { textContent: x }))));
+      return;
+    }
+    const i = input('tel', '', '+60…'); step(a ? $t('重新登录') : $t('登录发帖账号'), (a ? tr(d.error) + ' ' : '') + $t('准备一个有 Premium 的账号，最好不是私人主号。它只会在你打开的频道发帖，群发仍由 bot 负责。登录资料会加密保存。'), $t('手机号（带国家区号）'), i, 'start', 'phone', $t('发送验证码'));
+    if (a) { const x = el('button', { type: 'button', className: 'plain red', textContent: $t('移除') }); x.onclick = act(x, () => api('/api/poster', 'DELETE')); box.querySelector('form').lastChild.append(x); }
+  };
+  const loadPoster = guard(async () => {
+    $('posterBox').replaceChildren(el('p', { className: 'muted', textContent: $t('正在读取…') }));
+    const d = await api('/api/poster?refresh=1'); if (view === 'poster') drawPoster(d);
+  });
+
   // ================= Premium emoji =================
   // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
   let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
   const shown = (s) => s.trim().replace(CE, (_, id) => alts[id] || '🙂');
-  function ceImg(id) { const alt = alts[id] || '🙂'; if (!alts[id]) return document.createTextNode(alt); return el('img', { className: 'ce', alt, src: '/api/b/' + bot.id + '/emoji/' + id + '/image', loading: 'lazy', onerror() { this.replaceWith(alt); } }); }
-  function rich(node, text) { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceImg(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); node.replaceChildren(...out); }
-  async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
-  function drawEmoji() {
-    $('emoPacks').replaceChildren(...packs.map((p) => el('section', { style: 'margin-top:16px' }, el('div', { className: 'head' }, el('h3', { textContent: p.title }), label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: guard(async () => { await b('emoji/' + p.name, 'DELETE'); await loadEmoji(); drawEmoji(); redrawText(); }) }), $t('移除 {0}', p.title))),
-      el('div', { className: 'emoGrid' }, ...p.items.map(([id, alt]) => label(el('button', { type: 'button', onclick: () => { $('emo').close(); emoPick(id); } }, ceImg(id)), alt))))));
+  const ceUrl = (id, what) => '/api/b/' + bot.id + '/emoji/' + id + '/' + what;
+  const ceImg = (id) => { const alt = alts[id] || '🙂'; return el('img', { className: 'ce', alt, src: ceUrl(id, 'image'), loading: 'lazy', onerror() { this.replaceWith(alt); } }); };
+  // 预览里会动的 emoji：先放静态图，看得到时才载入动画，看不到就暂停
+  const CALM = matchMedia('(prefers-reduced-motion:reduce)').matches, motions = new Map(); let lottieJs = null, pool = null;
+  const needLottie = () => lottieJs = lottieJs || new Promise((ok, no) => document.head.append(el('script', { src: '/static/lottie_light.min.js', onload: ok, onerror: () => { lottieJs = null; no(new Error('lottie')); } })));
+  function motion(id) {
+    if (!motions.has(id)) {
+      const p = fetch(ceUrl(id, 'motion')).then(async (r) => {
+        if (!r.ok) throw new Error('motion ' + r.status); const type = r.headers.get('content-type'), tint = r.headers.get('x-tint') === '1';
+        if (type.startsWith('application/json')) { const text = await r.text(); await needLottie(); return { kind: 'lottie', text, tint }; }
+        return { kind: type.startsWith('video') ? 'video' : 'img', src: URL.createObjectURL(await r.blob()), tint };
+      });
+      p.catch(() => motions.delete(id)); motions.set(id, p);
+    }
+    return motions.get(id);
   }
-  const openEmoji = guard(async (pick) => { emoPick = pick; $('emoErr').hidden = true; await loadEmoji(); drawEmoji(); $('emo').showModal(); });
+  const eyes = new IntersectionObserver((list) => { for (const x of list) { const n = x.target; if (x.isIntersecting) startCe(n); else if (n.isConnected) stopCe(n); else { eyes.unobserve(n); if (n.anim) n.anim.destroy(); n.anim = null; n.begun = false; } } });
+  const stopCe = (n) => { if (n.anim) n.anim.pause(); const v = n.querySelector('video'); if (v) v.pause(); };
+  async function startCe(n) {
+    if (n.begun) { if (n.anim) n.anim.play(); const v = n.querySelector('video'); if (v) v.play().catch(() => {}); return; }
+    n.begun = true;
+    try {
+      const m = await motion(n.dataset.id); if (!n.isConnected) { n.begun = false; return; }
+      n.classList.toggle('tint', m.tint);
+      if (m.kind === 'lottie') { const box = el('span'); n.replaceChildren(box); n.anim = lottie.loadAnimation({ container: box, renderer: 'svg', loop: true, autoplay: true, animationData: JSON.parse(m.text) }); }
+      else if (m.kind === 'video') { const v = el('video', { src: m.src, muted: true, loop: true, playsInline: true }); n.replaceChildren(v); v.play().catch(() => {}); }
+      else n.replaceChildren(el('img', { src: m.src, alt: '' }));
+    } catch (e) { n.begun = false; }       // 载入失败就保留静态图
+  }
+  function ceLive(id) {
+    const old = pool && pool.get(id); if (old && old.length) return old.shift();
+    if (CALM) return ceImg(id);
+    const n = el('span', { className: 'ce' }, ceImg(id)); n.dataset.id = id; n.setAttribute('role', 'img'); n.setAttribute('aria-label', alts[id] || '🙂'); eyes.observe(n); return n;
+  }
+  // 打字时会一直重画：沿用原来的 emoji，动画才不会每次从头开始
+  function redraw(box, make) {
+    pool = new Map(); for (const n of box.querySelectorAll('span.ce')) pool.set(n.dataset.id, [...(pool.get(n.dataset.id) || []), n]);
+    try { box.replaceChildren(...make()); } finally { pool = null; } box.querySelectorAll('video').forEach((v) => v.play().catch(() => {}));
+  }
+  function rich(node, text) { redraw(node, () => { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceLive(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); return out; }); }
+  async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
+  // 一次只显示一个 emoji 包，上面一排切换
+  let packTab = '';
+  function packView(pick, extra) {
+    const box = el('div', { className: 'packs' });
+    const draw = () => {
+      const p = packs.find((x) => x.name === packTab) || packs[0]; if (!p) { box.replaceChildren(el('p', { className: 'small muted', textContent: $t('还没有 emoji 包。') })); return; }
+      const tabs = el('div', { className: 'packTabs' }, ...packs.map((x) => { const t = label(el('button', { type: 'button', title: x.title, onclick: () => { packTab = x.name; const at = tabs.scrollLeft; draw(); box.querySelector('.packTabs').scrollLeft = at; } }, ...(x.items[0] ? [ceImg(x.items[0][0])] : ['·'])), x.title); t.setAttribute('aria-pressed', x === p); return t; }));
+      box.replaceChildren(tabs, el('div', { className: 'head' }, el('b', { className: 'small', textContent: p.title }), ...(extra ? [extra(p)] : [])), el('div', { className: 'emoGrid' }, ...p.items.map(([id, alt]) => label(el('button', { type: 'button', onclick: () => pick(id) }, ceImg(id)), alt))));
+    };
+    draw(); return box;
+  }
+  function drawEmoji() {
+    $('emoPacks').replaceChildren(packView((id) => { $('emo').close(); emoPick(id); }, (p) => label(el('button', { type: 'button', className: 'plain red', textContent: $t('移除'), onclick: guard(async () => { await b('emoji/' + p.name, 'DELETE'); await loadEmoji(); emojiChanged(); }) }), $t('移除 {0}', p.title)))); drawMine();
+  }
+  const emojiChanged = () => { drawEmoji(); redrawText(); for (const f of panels) f(); };
+  const openEmoji = guard(async (pick) => { emoPick = pick; $('emoErr').hidden = true; await loadEmoji(); drawEmoji(); $('emo').showModal(); if (!mine || mine.bot !== bot.id) loadMine(); });
   const addEmoji = async () => {
     const x = $('emoAdd'), ref = $('emoRef').value.trim(); if (!ref) { $('emoRef').focus(); return; } x.disabled = true; $('emoErr').hidden = true;
-    try { await b('emoji', 'POST', { ref }); $('emoRef').value = ''; await loadEmoji(); drawEmoji(); redrawText(); } catch (e) { if (e !== STALE) { $('emoErr').textContent = e.message; $('emoErr').hidden = false; } } finally { x.disabled = false; }
+    try { await b('emoji', 'POST', { ref }); $('emoRef').value = ''; await loadEmoji(); emojiChanged(); } catch (e) { if (e !== STALE) { $('emoErr').textContent = e.message; $('emoErr').hidden = false; } } finally { x.disabled = false; }
   };
+  // 发帖账号加入过的 emoji 包
+  let mine = null;
+  async function loadMine() {
+    const m = mine = { bot: bot.id, list: null, ready: true, note: '', busy: false }; drawMine();
+    try { const r = await b('emoji/account'); m.ready = r.ready; m.list = r.packs; } catch (e) { m.list = []; m.note = e === STALE ? '' : e.message; } if (mine === m) drawMine();
+  }
+  async function importMine(list) {
+    const m = mine; let n = 0, bad = 0; m.busy = true;
+    for (const p of list) { m.note = $t('正在加入 {0} / {1}', ++n, list.length); if (mine === m) drawMine(); try { await b('emoji', 'POST', { ref: p.name }); packTab = p.name; } catch (e) { if (e === STALE) return; bad++; } }
+    m.busy = false; m.note = bad ? $t('有 {0} 个没能加入，请稍后再试', bad) : $t('已加入'); try { await loadEmoji(); } catch (e) { return; } if (mine === m) emojiChanged();
+  }
+  function drawMine() {
+    const box = $('emoMine'), m = mine; if (!m || !bot || m.bot !== bot.id) { box.replaceChildren(); return; }
+    const head = el('div', { className: 'head' }, el('b', { textContent: $t('账号里的 emoji 包') })), note = el('p', { className: 'small muted', textContent: m.note }); note.setAttribute('role', 'status'); note.hidden = !m.note;
+    if (!m.list) { box.replaceChildren(head, el('p', { className: 'small muted', textContent: $t('正在读取…') })); return; }
+    if (!m.ready) { box.replaceChildren(head, el('p', { className: 'small muted', textContent: $t('主管理员登录「发帖账号」后，可以直接读取账号里的 emoji 包。') })); return; }
+    const left = m.list.filter((p) => !packs.some((x) => x.name === p.name));
+    const acts = el('div', { className: 'row', style: 'gap:4px' }, el('button', { type: 'button', className: 'plain', textContent: $t('重新读取'), disabled: m.busy, onclick: loadMine }), ...(left.length > 1 ? [el('button', { type: 'button', textContent: $t('全部加入（{0}）', left.length), disabled: m.busy, onclick: () => importMine(left) })] : []));
+    head.append(acts); box.replaceChildren(head, note, ...(left.length ? [el('div', { className: 'mineList' }, ...left.map((p) => el('div', { className: 'whereRow' }, el('span', {}, p.title + ' ', el('span', { className: 'small muted', textContent: $t('{0} 个', p.count) })), label(el('button', { type: 'button', textContent: $t('加入'), disabled: m.busy, onclick: () => importMine([p]) }), $t('加入 {0}', p.title)))))] : m.note ? [] : [el('p', { className: 'small muted', textContent: m.list.length ? $t('账号里的 emoji 包都已经加入了。') : $t('这个账号还没有加入任何 emoji 包。') })]));
+  }
   const redrawText = () => { drawForm(); drawMessages(); if (drafts[rpKind]) drawReplyState(); };
-  // 插入到光标所在的位置
-  function insertAt(area) { const [a, z] = [area.selectionStart, area.selectionEnd]; return (id) => { area.setRangeText('<ce:' + id + '>', a, z, 'end'); area.dispatchEvent(new Event('input')); area.focus(); }; }
+  // 文案框：直接显示 Premium emoji。原来的 textarea 藏起来，继续存 <ce:ID> 的写法，其他程序照旧读写它的 value
+  const panels = new Set(), NATIVE = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  const BROKEN = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text x="12" y="19" font-size="18" text-anchor="middle">🙂</text></svg>');
+  const ceNode = (id) => { const n = el('img', { className: 'ce', alt: alts[id] || '🙂', src: ceUrl(id, 'image'), draggable: false }); n.dataset.id = id; return n; };
+  function ceParts(text) { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceNode(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); return out.filter((x) => x !== ''); }
+  function ceSource(root) {
+    let out = '';
+    (function walk(n) { for (const k of n.childNodes) {
+      if (k.nodeType === 3) out += k.data.replaceAll('\u00a0', ' '); else if (k.nodeName === 'BR') out += '\n'; else if (k.nodeName === 'IMG') out += k.dataset.id ? '<ce:' + k.dataset.id + '>' : k.alt;
+      else { if (/^(DIV|P)$/.test(k.nodeName) && out && !out.endsWith('\n')) out += '\n'; walk(k); }
+    } })(root); return out;
+  }
+  function emojiBox(area, btn) {
+    const box = el('div', { className: 'ceBox', contentEditable: 'true' }), wrap = el('div', { className: 'ceWrap' }, box), panel = el('div', { className: 'cePanel', hidden: true }); let range = null, typing = false;
+    box.setAttribute('role', 'textbox'); box.setAttribute('aria-multiline', 'true'); box.setAttribute('aria-label', $t('文案')); box.dataset.hint = area.placeholder; box.style.minHeight = (area.rows * 24 + 26) + 'px';
+    area.before(wrap); area.hidden = true; btn.after(panel); btn.setAttribute('aria-expanded', 'false');
+    const blank = () => box.classList.toggle('blank', !NATIVE.get.call(area));
+    const render = () => { const t = NATIVE.get.call(area); box.replaceChildren(...ceParts(t), ...(t.endsWith('\n') ? [el('br')] : [])); range = null; blank(); };
+    Object.defineProperty(area, 'value', { configurable: true, get() { return NATIVE.get.call(area); }, set(v) { if (String(v) === NATIVE.get.call(area) && box.childNodes.length) return; NATIVE.set.call(area, v); render(); } });
+    area.focus = (o) => { box.focus(o); if (!range) { const x = getSelection(); x.selectAllChildren(box); x.collapseToEnd(); } }; area.addEventListener('click', () => area.focus());      // 点标签时；还没点过就放在最后面
+    const run = (cmd, v) => document.execCommand(cmd, false, v), htmlOf = (parts) => { const d = el('div', {}, ...parts); d.querySelectorAll('img').forEach((x) => x.removeAttribute('draggable')); return d.innerHTML; };
+    const saved = () => { const s = getSelection(); if (s.rangeCount && box.contains(s.getRangeAt(0).commonAncestorContainer)) range = s.getRangeAt(0).cloneRange(); };
+    document.addEventListener('selectionchange', function f() { if (!box.isConnected) { if (box.used) document.removeEventListener('selectionchange', f); return; } box.used = true; saved(); });
+    const back = () => { box.focus({ preventScroll: true }); const s = getSelection(); if (range && box.contains(range.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(range); } else { s.selectAllChildren(box); s.collapseToEnd(); } };
+    // 手动输入的 <ce:ID> 也换成图
+    const swap = () => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, m = [...n.data.matchAll(CE)][0]; if (m) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); run('insertHTML', htmlOf([ceNode(m[1])])); return; } } };
+    const sync = () => { NATIVE.set.call(area, ceSource(box).replace(/\n$/, '')); blank(); area.dispatchEvent(new Event('input')); };     // 最后一个换行是浏览器用来撑开空行的
+    box.addEventListener('compositionstart', () => { typing = true; }); box.addEventListener('compositionend', () => { typing = false; swap(); sync(); });
+    box.addEventListener('input', () => { if (!typing) swap(); sync(); });
+    box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertParagraph') { e.preventDefault(); run('insertLineBreak'); } else if (e.inputType.startsWith('format')) e.preventDefault(); });
+    box.addEventListener('paste', (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'); if (t) run('insertHTML', htmlOf(t.split('\n').flatMap((l, i) => [...(i ? [el('br')] : []), ...ceParts(l)]))); });
+    for (const k of ['copy', 'cut']) box.addEventListener(k, (e) => { const s = getSelection(); if (s.isCollapsed) return; e.preventDefault(); e.clipboardData.setData('text/plain', ceSource(s.getRangeAt(0).cloneContents())); if (k === 'cut') run('delete'); });
+    box.addEventListener('drop', (e) => e.preventDefault());
+    box.addEventListener('error', (e) => { if (e.target.nodeName === 'IMG' && e.target.src !== BROKEN) e.target.src = BROKEN; }, true);     // 读不到图也要保留 ID
+    const insert = (id) => { back(); run('insertHTML', htmlOf([ceNode(id)])); saved(); };
+    const drawPanel = () => { if (!wrap.isConnected) { panels.delete(drawPanel); return; } panel.replaceChildren(packView(insert), el('button', { type: 'button', className: 'plain emoBtn', textContent: packs.length ? $t('加入更多 emoji') : $t('加入 emoji 包'), onclick: () => openEmoji(insert) })); };
+    panel.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });      // 不要抢走光标
+    btn.onclick = guard(async () => { const on = panel.hidden; if (on) { await loadEmoji(); panels.add(drawPanel); drawPanel(); } else panels.delete(drawPanel); panel.hidden = !on; btn.setAttribute('aria-expanded', on); });
+    area.closePanel = () => { panel.hidden = true; panels.delete(drawPanel); btn.setAttribute('aria-expanded', 'false'); };
+    render();
+  }
 
   // ================= 按钮排版 =================
   const cleanRows = (rows) => rows.map((r) => r.map((x) => { const y = { text: x.text.trim() }; if (x.action) y.action = x.action; else y.url = (x.url || '').trim(); if (x.icon) y.icon = x.icon; if (x.style) y.style = x.style; return y; })).filter((r) => r.length);
   const sameRows = (a, c) => JSON.stringify(cleanRows(a)) === JSON.stringify(cleanRows(c));
   const copyRows = (rows) => JSON.parse(JSON.stringify(rows || []));
-  const face_ = (x) => [...(x.icon ? [ceImg(x.icon), ' '] : []), x.text || $t('按钮文字')];
-  const drawKeys = (box, rows) => box.replaceChildren(...rows.map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { className: x.style === 'primary' ? 'primary_' : x.style || '' }, ...face_(x))))));
+  const face_ = (x, live) => [...(x.icon ? [(live ? ceLive : ceImg)(x.icon), ' '] : []), x.text || $t('按钮文字')];
+  const drawKeys = (box, rows) => redraw(box, () => rows.map((r) => el('div', { className: 'pvRow' }, ...r.map((x) => el('span', { className: x.style === 'primary' ? 'primary_' : x.style || '' }, ...face_(x, true))))));
   const ARROWS = { left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7' };
   // rows 就是画面上的排列；拖动或用箭头都是在移动 rows 里的位置
   function buttonEditor(box, change) {
@@ -706,7 +855,7 @@
   let once = null; const newOnce = () => { if (once && once.url) URL.revokeObjectURL(once.url); once = { text: '', file: null, url: '', buttons: [] }; }; newOnce();
   const onceDirty = () => !!once.text.trim() || !!once.file || once.buttons.length > 0;
   function onceForm() {
-    const o = once, area = el('textarea', { rows: 5, value: o.text, placeholder: $t('输入要发送的内容') }), count = el('span', { className: 'small muted' }), emo = el('button', { type: 'button', className: 'plain emoBtn', textContent: 'Premium emoji', onclick: () => openEmoji(insertAt(area)) });
+    const o = once, area = el('textarea', { rows: 5, value: o.text, placeholder: $t('输入要发送的内容') }), count = el('span', { className: 'small muted' }), emo = el('button', { type: 'button', className: 'plain emoBtn', textContent: 'Premium emoji' });
     const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }), pickText = el('span', { className: 'btn' }), off = el('button', { type: 'button', className: 'plain red', textContent: $t('移除图片') });
     const pvImg = el('img', { alt: $t('图片预览') }), pvText = el('div'), pvKeys = el('div'), keyBox = el('div');
     const limit = () => o.file ? 1024 : 4096, text = () => shown(o.text);
@@ -716,7 +865,7 @@
     };
     const setFile = (f) => { if (o.url) URL.revokeObjectURL(o.url); o.file = f || null; o.url = f ? URL.createObjectURL(f) : ''; draw(); };
     area.oninput = () => { o.text = area.value; draw(); }; file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) setFile(f); }; off.onclick = () => setFile(null);
-    const words = field($t('文案'), area), head = el('div', { className: 'head' }); words.prepend(head); head.append(words.querySelector('label'), count); words.append(emo);
+    const words = field($t('文案'), area), head = el('div', { className: 'head' }); words.prepend(head); head.append(words.querySelector('label'), count); words.append(emo); emojiBox(area, emo);
     const node = el('div', { className: 'stack', style: 'gap:18px' }, words, el('div', { className: 'row' }, el('label', { className: 'pick' }, file, pickText), off, el('span', { className: 'small muted', textContent: $t('JPG、PNG、WEBP，10MB 以内') })),
       el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('按钮') }), keyBox), el('div', {}, el('div', { className: 'lab', textContent: $t('用户会看到') }), el('div', { className: 'chat' }, el('div', { className: 'bubble' }, pvImg, pvText), pvKeys)));
     buttonEditor(keyBox, draw).set(o.buttons); draw();
@@ -759,7 +908,8 @@
   });
 
   // ================= 频道与群组 =================
-  const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
+  const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; hasPoster = d.poster; drawChats(d.delay); });
+  let hasPoster = false; const setAccount = guard(async (c, on) => { try { await b('chats/' + c.id + '/account', 'PUT', { on }); toast(on ? $t('已打开，之后会用 Premium 账号在这个频道发帖') : $t('已关闭，之后由 bot 发帖')); } finally { await loadChats(); } });
   const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast($t('已保存，对之后的新帖子生效')); } finally { await loadChats(); } });
   const setQuiet = guard(async (g, on) => { try { await b('chats/' + g.id + '/quiet', 'PUT', { on }); toast(on ? $t('已开启，之后的加入和离开提示会自动删除') : $t('已关闭，之后会照常显示提示')); } finally { await loadChats(); } });
   const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => leaveChat(c) }), $t('移除 {0}', c.title));
@@ -775,7 +925,9 @@
         list.append(...grps.map((g) => check(g.title + (g.active ? '' : $t('（bot 已不在群里）')), c.targets.includes(g.id), (v) => setChat(c, { targets: v ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) })))); box.append(list);
       } else box.append(el('p', { className: 'muted', textContent: $t('还没有群组。把 bot 加进群后会显示在这里。') }));
       const sel = el('select', { onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: $t('显示来自哪个频道（浏览数会一起计算）') }), el('option', { value: 'copy', textContent: $t('隐藏来源，像 bot 自己发的（不计浏览数）') })); sel.value = c.mode;
-      card.append(box, field($t('转发方式'), sel)); return card;
+      const acc = el('div', {}, check($t('用 Premium 账号发帖'), c.account, (v) => setAccount(c, v)), el('p', { className: 'small ' + (c.account && !hasPoster ? 'red' : 'muted'), textContent: hasPoster ? $t('后台发到这个频道的消息会由发帖账号发出，可以显示 Premium emoji。账号要是频道管理员。') : c.account ? $t('发帖账号目前不能用，会改由 bot 发送。请主管理员到「发帖账号」检查。') : $t('要先由主管理员在「发帖账号」登录。') }));
+      acc.querySelector('input').disabled = !hasPoster && !c.account;
+      card.append(box, field($t('转发方式'), sel), acc); return card;
     }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有连接频道') }), el('p', { className: 'muted', textContent: $t('在 Telegram 把 {0} 设为频道管理员，它就会出现在这里。', bot.username ? '@' + bot.username : $t('这个 bot')) }))]));
     $('groupHead').textContent = $t('群组（{0}）', grps.length);
     $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'grp' + (g.active ? '' : ' off') }, el('div', { className: 'head' }, el('b', { textContent: g.title + (g.active ? '' : $t('（bot 已不在群里）')), style: 'overflow-wrap:anywhere' }), leaveBtn(g)), check($t('隐藏加入和离开的提示'), g.quiet, (v) => setQuiet(g, v)), ...(g.quiet && g.quiet_fail ? [el('p', { className: 'small red', textContent: $t('删除失败，请在 Telegram 给 bot 开启「删除消息」权限') })] : []))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: $t('还没有群组') })]));
@@ -793,15 +945,26 @@
       const [t, tone] = STATUS[r.status] || [r.status, ''], live = r.status === 'pending' || r.status === 'sending';
       const head = el('div', { className: 'head' }, el('div', { className: 'row' }, tag(t, tone), el('b', { textContent: when(r.created_at) }), el('span', { className: 'muted', textContent: origin(r) })));
       if (live) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? $t('取消') : $t('停止'), onclick: () => stopLog(r) }));
-      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: tr(r.snippet, true) }));
+      const card = el('article', { className: 'card log', id: 'log' + r.id }, head, el('div', { className: 'what', textContent: tr(r.snippet, true) }));
       if (r.total) {
         const num = (n, t, k) => el(r.details ? 'button' : 'span', r.details ? { className: 'num', title: $t('查看名单'), onclick: () => openWho(r, k) } : {}, el('em', { className: k[0] }), el('b', { textContent: n }), ' ' + t);
         card.append(bar(r), el('div', { className: 'nums' }, num(r.sent, $t('送达'), 'sent'), num(r.blocked, $t('拉黑或移除'), 'blocked'), num(r.failed, $t('失败'), 'failed'), el('span', { className: 'muted', style: 'align-self:center', textContent: $t('共 {0} 个对象{1}', r.total, r.details ? '' : r.status === 'sending' ? $t('，名单稍后可以查看') : $t('，这次没有记录名单')) })));
       }
       if (r.note) card.append(el('p', { className: 'small muted', textContent: tr(r.note) })); return card;
     }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有发送过') }), el('p', { className: 'muted', textContent: $t('定时发送、立即群发和频道转发都会记在这里。') }))]));
-    if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+    drawViews(); if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+    const v = await b('views'); if (view !== 'logs') return; posts = { bot: bot.id, ...v }; drawViews();
   });
+  // 浏览数另外读取，不耽误显示记录
+  let posts = null;
+  function drawViews() {
+    const v = posts && posts.bot === bot.id ? posts : null; $('viewNote').hidden = !v; if (!v) return;
+    $('viewNote').textContent = v.poster ? $t('👁 是频道帖子的浏览数，包含转发出去的浏览。这是 Telegram 的近似值，不等于人数。') : $t('主管理员登录「发帖账号」后，这里会更新频道帖子的浏览数。');
+    for (const [id, list] of Object.entries(v.posts)) {
+      const card = $('log' + id); if (!card) continue; card.querySelectorAll('.eye').forEach((x) => x.remove());
+      card.querySelector('.what').after(...list.map((x) => el('div', { className: 'row eye', style: 'gap:2px 14px' }, el('b', { textContent: '👁 ' + (x.views ?? '—') }), ...(x.forwards ? [el('span', { className: 'small muted', textContent: $t('转发 {0} 次', x.forwards) })] : []), el('a', { className: 'small', href: x.link, target: '_blank', rel: 'noopener', textContent: $t('打开「{0}」的帖子', x.title) }))));
+    }
+  }
   const stopLog = guard(async (r) => { if (r.status === 'sending' && !await ask($t('停止这次发送？'), $t('已经发出的无法撤回，还没发的不会再收到。'), $t('停止发送'), true)) return; try { await b('sends/' + r.id + '/stop', 'POST'); toast($t('已停止')); } finally { await loadLogs(); } });
   const GROUPS = { sent: $t('送达'), blocked: $t('拉黑或移除'), failed: $t('失败') };
   const openWho = guard(async (r, tab) => { who = { r, list: await b('sends/' + r.id + '/results'), tab, page: 1 }; $('whoQ').value = ''; $('whoSub').textContent = $t('{0}，{1}，{2}', bot.name, when(r.created_at), origin(r)); drawWho(); $('who').showModal(); $('whoClose').focus(); });
@@ -887,7 +1050,7 @@
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; for (const k in PF) $(PF[k][0]).oninput = (e) => { pfd[k] = e.target.value; drawProfile(); }; $('pfFile').onchange = pickPhoto; $('pfSave').onclick = saveProfile; $('pfReset').onclick = () => { resetProfile(); fillProfile(); }; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
   $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
-  $('rpEmo').onclick = () => openEmoji(insertAt($('rpText'))); $('draftEmo').onclick = () => openEmoji(insertAt($('draft'))); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
+  emojiBox($('rpText'), $('rpEmo')); emojiBox($('draft'), $('draftEmo')); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
   $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
   window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });

@@ -18,7 +18,8 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHan
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
+from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
+from poster import PosterError, PosterUnsure, poster, to_entities
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -92,6 +93,8 @@ class BotRunner:
         self._stops = set()
         self._photo_ids = {}                # 自动回复的图片只上传一次
         self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
+        self._posting = set()               # 发帖账号正在发帖的频道
+        self._views_at = 0.0                # 上次读取浏览数的时间
         self.checking = {"running": False, "chat": "", "total": 0, "done": 0, "inside": 0, "waiting": 0, "error": ""}
         self.quiet_fail = set()             # 想删「xx 加入了群组」但没有权限的群组
         self._facts = {}                    # 频道人数等，缓存一分钟
@@ -381,7 +384,7 @@ class BotRunner:
             if forget:
                 db.execute(delete(Chat).where(Chat.bot_id == self.id, Chat.chat_id == chat_id))
                 db.execute(delete(Member).where(Member.bot_id == self.id, Member.chat_id == chat_id))
-                db.execute(delete(Meta).where(Meta.key == self.quiet_key(chat_id)))
+                db.execute(delete(Meta).where(Meta.key.in_([self.quiet_key(chat_id), self.account_key(chat_id)])))
             db.commit()
 
     def migrate(self, old: int, new: int):
@@ -555,6 +558,7 @@ class BotRunner:
             old = db.scalars(select(Send.id).where(Send.bot_id == self.id).order_by(desc(Send.id)).offset(KEEP_SENDS).limit(500)).all()
             if old:
                 db.execute(delete(SendResult).where(SendResult.send_id.in_(old)))
+                db.execute(delete(SendPost).where(SendPost.send_id.in_(old)))
                 db.commit()
 
     def cancel(self, sid: int) -> bool:
@@ -647,9 +651,17 @@ class BotRunner:
             if via and c.get("post"):       # 频道已经发好：转发那一帖
                 m = await self.bot.forward_message(uid, via, c["post"])
             else:
-                m = await self.deliver(uid, c)      # 频道本身；频道发不出去时，其他人也走这里直接发送
+                mid = await self.post_as_account(uid, c) if self.uses_account(uid) else None
+                if mid is None:                     # 频道本身；频道发不出去时，其他人也走这里直接发送
+                    m = await self.deliver(uid, c)
+                    mid = m.message_id
+                    if m.chat.type == "channel":
+                        self.note_post(c.get("sid"), uid, mid)
                 if uid == via:
-                    c["post"] = m.message_id
+                    c["post"] = mid
+                if uid < 0:
+                    self._own_posts.add((uid, mid))
+                return
             if uid < 0:
                 self._own_posts.add((uid, m.message_id))
         return send
@@ -659,6 +671,12 @@ class BotRunner:
         """发完后写进记录的提醒。"""
         if c.get("via") and not c.get("post"):
             return "没能先发到频道，其他对象已改为直接发送，不会累计频道浏览数"
+        if c.get("fallback"):
+            return f"账号没能发到频道（{c['fallback']}），已改由 bot 发送，Premium emoji 会显示成普通 emoji"
+        if c.get("no_buttons"):
+            return "按钮没能加到频道帖子上，请在 Telegram 给 bot 开启「编辑消息」权限"
+        if c.get("account_lost"):
+            return "频道里的 Premium emoji 变成了普通 emoji，请确认发帖账号的 Premium 还有效"
         lost = c.get("lost", set())
         if "chat" in lost:
             return "Premium emoji 或按钮样式没有生效，已改用普通样式。请确认 bot 拥有者的 Telegram 账号有 Premium"
@@ -675,7 +693,7 @@ class BotRunner:
         sid = self.create(kind=kind, actor=actor, snippet=snippet, status="skipped" if problem else "pending", note=problem)
         if not problem:
             c = {**once, "alts": self.alts(), "username": self.bot.username} if once else self.content(msg)
-            c["via"] = via
+            c["via"], c["sid"] = via, sid
             self.spawn(self._start_send(sid, people, c, bool(once)))
         elif once:
             self._drop(once["image"])
@@ -707,6 +725,94 @@ class BotRunner:
                 logger.warning("读取频道资料失败: %s", e)
         await self.run(sid, people, self.sender(c), lambda: self.remark(c))
 
+    # ---------- 发帖账号 ----------
+    def account_key(self, chat_id: int) -> str:
+        return f"account:{self.id}:{chat_id}"
+
+    def uses_account(self, chat_id: int) -> bool:
+        if chat_id > 0:
+            return False
+        with SessionLocal() as db:
+            return db.get(Meta, self.account_key(chat_id)) is not None
+
+    async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
+        """用 Premium 账号发到频道，返回帖子编号；确定没发出去时返回 None，改由 bot 发送。"""
+        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN)
+        self._posting.add(chat_id)
+        try:
+            mid, kept = await poster.post(chat_id, text, marks, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)
+            self._claim(chat_id, mid)
+        except PosterError as e:
+            logger.warning("bot %s 改由 bot 发到 %s: %s", self.id, chat_id, e)
+            c["fallback"] = str(e)
+            return None
+        except PosterUnsure as e:
+            raise TelegramError(f"账号发帖中断，可能其实已发出，请到频道确认（{e}）")
+        finally:
+            self._posting.discard(chat_id)
+        self.note_post(c.get("sid"), chat_id, mid)
+        if not kept:
+            c["account_lost"] = True
+        if c["rows"] and not await self._add_buttons(chat_id, mid, c):
+            c["no_buttons"] = True
+        return mid
+
+    def _claim(self, chat_id: int, mid: int):
+        """bot 会收到账号发的帖子。这是自己发的，不能再当成新帖自动转发。"""
+        self._own_posts.add((chat_id, mid))
+        with SessionLocal() as db:
+            same = db.scalars(select(Send.id).where(Send.bot_id == self.id, Send.kind == "channel", Send.status == "pending",
+                                                    Send.source_id == chat_id, Send.first_message_id == mid)).all()
+            db.execute(delete(SendPost).where(SendPost.send_id.in_(same)))
+            db.execute(delete(Send).where(Send.id.in_(same)))
+            db.commit()
+
+    async def _add_buttons(self, chat_id: int, mid: int, c: dict) -> bool:
+        """个人账号不能发按钮，由 bot 补上。先试带图标的，不行再用普通样式。"""
+        for plain, wait in ((False, 0), (True, 0), (True, 2)):
+            await asyncio.sleep(wait)
+            try:
+                await self.bot.edit_message_reply_markup(chat_id, mid, reply_markup=keyboard(c["rows"], plain, c.get("username", "")))
+                return True
+            except RetryAfter as e:
+                await asyncio.sleep(min(float(e.retry_after), 30) + 1)
+            except TelegramError as e:
+                if "not modified" in str(e).lower():
+                    return True
+                logger.warning("bot %s 给 %s 加按钮失败: %s", self.id, chat_id, e)
+        return False
+
+    def note_post(self, sid: Optional[int], chat_id: int, mid: int):
+        if sid:
+            with SessionLocal() as db:
+                db.merge(SendPost(send_id=sid, chat_id=chat_id, bot_id=self.id, message_id=mid))
+                db.commit()
+
+    async def refresh_views(self):
+        """读取最近帖子的浏览数。有数字的一分钟内最多读一次；读不到就保留上次的数字。"""
+        if not poster.ready:
+            return
+        todo, fresh = {}, False
+        with SessionLocal() as db:
+            recent = select(Send.id).where(Send.bot_id == self.id).order_by(desc(Send.id)).limit(KEEP_SENDS)
+            for p in db.scalars(select(SendPost).where(SendPost.send_id.in_(recent))):
+                todo.setdefault(p.chat_id, set()).add(p.message_id)
+                fresh = fresh or p.views is None
+        if time.time() - self._views_at < (5 if fresh else 60):     # 刚发的帖子还没有数字，早一点再读
+            return
+        self._views_at = time.time()
+        for chat_id, ids in todo.items():
+            try:
+                found = await poster.views(chat_id, ids)
+            except PosterError as e:
+                logger.warning("读取 %s 的浏览数失败: %s", chat_id, e)
+                continue
+            with SessionLocal() as db:
+                for mid, views, forwards in found:
+                    db.execute(update(SendPost).where(SendPost.bot_id == self.id, SendPost.chat_id == chat_id, SendPost.message_id == mid)
+                               .values(views=views, forwards=forwards))
+                db.commit()
+
     def fire(self, schedule_id: int):
         with SessionLocal() as db:
             s = db.get(Schedule, schedule_id)
@@ -726,6 +832,8 @@ class BotRunner:
             ch = db.get(Chat, (self.id, post.chat.id))
             if not ch.to_users and not json.loads(ch.targets):
                 return
+            if db.scalar(select(SendPost).where(SendPost.bot_id == self.id, SendPost.chat_id == post.chat.id, SendPost.message_id == post.message_id)):
+                return                  # 重启后才收到的、自己发的帖子
             q = select(Send).where(Send.bot_id == self.id, Send.source_id == post.chat.id)
             if db.scalar(q.where(Send.first_message_id == post.message_id)):
                 return
@@ -746,11 +854,16 @@ class BotRunner:
             first_message_id=post.message_id, album_id=post.media_group_id,
             snippet=(post.text or post.caption or "（图片、视频或其他内容）")[:200],
             status="skipped" if old else "pending", note="停机期间的旧帖子，没有转发" if old else "")
+        self.note_post(sid, post.chat.id, post.message_id)
         if not old:
             self.spawn(self.forward(sid, self.delay))
 
     async def forward(self, sid: int, wait: float):
         await asyncio.sleep(wait)
+        with SessionLocal() as db:
+            source = db.scalar(select(Send.source_id).where(Send.id == sid))
+        while source in self._posting:          # 可能就是账号正在发的那一帖，等它发完才知道
+            await asyncio.sleep(1)
         with SessionLocal() as db:
             row = db.get(Send, sid)
             if not row or row.status != "pending":

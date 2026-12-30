@@ -1,0 +1,326 @@
+# -*- coding: utf-8 -*-
+"""发帖账号：用一个有 Premium 的个人账号，以频道名义发帖，并读取浏览数。
+
+只在需要时连线，闲置一分钟就断开。同一份登录资料同时从两台机器连线会被 Telegram 作废，
+而部署新版时新旧程序会短暂并存，所以不能一直连着。"""
+import asyncio
+import json
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from telethon import TelegramClient, errors
+from telethon.sessions import StringSession
+from telethon.tl.functions.messages import GetEmojiStickersRequest
+from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji
+
+import config
+import security
+from db import SessionLocal
+from models import Meta
+
+logging.getLogger("telethon").setLevel(logging.WARNING)
+logger = logging.getLogger("poster")
+
+KEY = "poster"
+IDLE = 60               # 闲置多少秒后断开
+LOGIN_TTL = 600         # 登录步骤多久没完成就作废
+CONNECT_WAIT = 40
+DEAD = "登录已失效，请主管理员重新登录发帖账号"
+
+
+class PosterError(Exception):
+    """确定没有发出去，可以改用别的方式发送。"""
+
+
+class PosterUnsure(Exception):
+    """不确定有没有发出去，不能再发一次。"""
+
+
+def why(e: Exception) -> str:
+    if isinstance(e, errors.FloodWaitError):
+        return f"Telegram 限制了操作次数，请 {max(1, -(-e.seconds // 60))} 分钟后再试"
+    for kind, text in (
+        ((errors.ChatAdminRequiredError, errors.ChatWriteForbiddenError), "账号没有在这个频道发帖的权限"),
+        ((errors.ChannelPrivateError, errors.ChannelInvalidError), "账号不在这个频道里"),
+        (errors.PremiumAccountRequiredError, "账号没有 Premium"),
+        (errors.PhoneNumberInvalidError, "手机号不正确，请带上国家区号，例如 +60"),
+        (errors.PhoneNumberBannedError, "这个账号已被 Telegram 停用"),
+        (errors.PhoneNumberUnoccupiedError, "这个手机号还没有注册 Telegram"),
+        (errors.PhoneCodeInvalidError, "验证码不正确"),
+        (errors.PhoneCodeExpiredError, "验证码已过期，请重新开始"),
+        (errors.PasswordHashInvalidError, "两步验证密码不正确"),
+        (errors.ApiIdInvalidError, "API_ID 或 API_HASH 不正确，请到 Railway 检查"),
+        ((errors.UnauthorizedError, errors.AuthKeyError), DEAD),
+    ):
+        if isinstance(e, kind):
+            return text
+    if isinstance(e, (OSError, asyncio.TimeoutError)):
+        return "连不上 Telegram，请稍后再试"
+    return f"Telegram 没有接受（{type(e).__name__}）"
+
+
+def to_entities(src: str, alts: dict, pattern) -> Tuple[str, list]:
+    """把 <ce:ID> 换成普通 emoji，并标出位置。Telegram 按 UTF-16 计算位置。"""
+    size = lambda s: len(s.encode("utf-16-le")) // 2
+    src, out, marks, last, at = (src or "").strip(), [], [], 0, 0
+    for m in pattern.finditer(src):
+        before, alt = src[last:m.start()], alts.get(m.group(1), "🙂")
+        at += size(before)
+        marks.append(MessageEntityCustomEmoji(at, size(alt), int(m.group(1))))
+        at += size(alt)
+        out += [before, alt]
+        last = m.end()
+    return "".join(out) + src[last:], marks
+
+
+class Poster:
+    def __init__(self):
+        self.error = ""
+        self._client: Optional[TelegramClient] = None
+        self._lock = asyncio.Lock()
+        self._idle: Optional[asyncio.Task] = None
+        self._channels: Dict[int, Channel] = {}
+        self._login: Optional[dict] = None          # {client, phone, hash, step, at}
+
+    # ---------- 资料 ----------
+    @property
+    def configured(self) -> bool:
+        return bool(config.API_ID and config.API_HASH)
+
+    @staticmethod
+    def _load() -> Optional[dict]:
+        with SessionLocal() as db:
+            row = db.get(Meta, KEY)
+            return json.loads(row.value) if row else None
+
+    @staticmethod
+    def _store(data: Optional[dict]):
+        with SessionLocal() as db:
+            if data:
+                db.merge(Meta(key=KEY, value=json.dumps(data, ensure_ascii=False)))
+            else:
+                row = db.get(Meta, KEY)
+                if row:
+                    db.delete(row)
+            db.commit()
+
+    @property
+    def ready(self) -> bool:
+        return self.configured and not self.error and self._load() is not None
+
+    def status(self) -> dict:
+        data = self._load()
+        return {"configured": self.configured, "can_login": not security.SECRET_IS_TEMP, "error": self.error, "step": self._login["step"] if self._login else "",
+                "account": {k: data.get(k) for k in ("name", "username", "phone", "premium")} if data else None}
+
+    @staticmethod
+    def _new(session: str = "") -> TelegramClient:
+        return TelegramClient(StringSession(session), int(config.API_ID), config.API_HASH, receive_updates=False,
+                              device_model="TraxSend", app_version="1.0", system_version="Server")
+
+    # ---------- 连线 ----------
+    @asynccontextmanager
+    async def _use(self):
+        """一次只做一件事；用完等一分钟再断开。没有发出去的错误一律变成 PosterError。"""
+        async with self._lock:
+            if self._idle:
+                self._idle.cancel()
+                self._idle = None
+            try:
+                data = self._load()
+                if not self.configured or not data:
+                    raise PosterError("还没有登录发帖账号")
+                if not self._client:
+                    session = security.decrypt(data["session"])
+                    if not session:
+                        self.error = DEAD
+                        raise PosterError(DEAD)
+                    self._client = self._new(session)
+                if not self._client.is_connected():
+                    await asyncio.wait_for(self._client.connect(), CONNECT_WAIT)
+                yield self._client
+                self.error = ""
+            except (errors.UnauthorizedError, errors.AuthKeyError) as e:
+                logger.warning("发帖账号登录失效: %s", type(e).__name__)
+                self.error = DEAD
+                raise PosterError(DEAD)
+            except (errors.RPCError, OSError, asyncio.TimeoutError, ValueError) as e:
+                logger.warning("发帖账号出错: %r", e)
+                raise PosterError(why(e))
+            finally:
+                self._idle = asyncio.create_task(self._sleep())
+
+    async def _sleep(self):
+        await asyncio.sleep(IDLE)
+        async with self._lock:
+            self._idle = None
+            await self._drop()
+
+    async def _drop(self):
+        client, self._client = self._client, None
+        self._channels = {}
+        if client:
+            await self._bye(client)
+
+    @staticmethod
+    async def _bye(client):
+        try:
+            await asyncio.wait_for(client.disconnect(), 10)
+        except Exception as e:
+            logger.warning("断开发帖账号时出错: %r", e)
+
+    async def close(self):
+        if self._idle:
+            self._idle.cancel()
+            self._idle = None
+        await self.cancel()
+        await self._drop()
+
+    # ---------- 登录 ----------
+    async def cancel(self):
+        login, self._login = self._login, None
+        if login:
+            login["timer"].cancel()
+            await self._bye(login["client"])
+
+    async def _expire(self):
+        await asyncio.sleep(LOGIN_TTL)
+        login, self._login = self._login, None
+        if login:
+            await self._bye(login["client"])
+
+    async def start_login(self, phone: str):
+        if not self.configured:
+            raise PosterError("请先在 Railway 设置 API_ID 和 API_HASH")
+        if security.SECRET_IS_TEMP:
+            raise PosterError("请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料")
+        if self._load() and not self.error:
+            raise PosterError("请先移除目前的账号")
+        await self.cancel()
+        client = self._new()
+        try:
+            await asyncio.wait_for(client.connect(), CONNECT_WAIT)
+            sent = await client.send_code_request(phone)
+        except (errors.RPCError, OSError, asyncio.TimeoutError, ValueError, TypeError) as e:
+            await self._bye(client)
+            raise PosterError(why(e))
+        self._login = {"client": client, "phone": phone, "hash": sent.phone_code_hash, "step": "code", "timer": asyncio.create_task(self._expire())}
+
+    async def _step(self, name: str, **kw) -> bool:
+        """返回是否已经登录完成；False 表示还要输入两步验证密码。"""
+        login = self._login
+        if not login or login["step"] != name:
+            raise PosterError("登录已过期，请重新开始")
+        client = login["client"]
+        try:
+            await client.sign_in(**kw)
+            me = await client.get_me()
+        except errors.SessionPasswordNeededError:
+            login["step"] = "password"
+            return False
+        except errors.PhoneCodeExpiredError as e:
+            await self.cancel()
+            raise PosterError(why(e))
+        except (errors.RPCError, OSError, asyncio.TimeoutError, ValueError) as e:
+            raise PosterError(why(e))
+        data = {**self._about(me), "session": security.encrypt(client.session.save())}
+        login["timer"].cancel()
+        self._login = None
+        async with self._lock:
+            await self._drop()
+            await self._bye(client)
+            self._store(data)
+            self.error = ""
+        return True
+
+    async def enter_code(self, code: str) -> bool:
+        login = self._login or {}
+        return await self._step("code", phone=login.get("phone"), code=code, phone_code_hash=login.get("hash"))
+
+    async def enter_password(self, password: str) -> bool:
+        return await self._step("password", password=password)
+
+    @staticmethod
+    def _about(me) -> dict:
+        return {"name": " ".join(x for x in (me.first_name, me.last_name) if x), "username": me.username or "",
+                "phone": "••" + (me.phone or "")[-4:], "premium": bool(me.premium)}
+
+    async def refresh(self):
+        """重新读取名字和 Premium 状态。"""
+        async with self._use() as client:
+            me = await client.get_me()
+            if me is None:
+                self.error = DEAD
+                raise PosterError(DEAD)
+            data = self._load()
+            if data:
+                self._store({**data, **self._about(me)})
+
+    async def logout(self):
+        try:
+            async with self._use() as client:
+                await client.log_out()
+        except PosterError as e:        # 早已失效也照样移除
+            logger.warning("登出发帖账号: %s", e)
+        async with self._lock:
+            await self._drop()
+            self._store(None)
+            self.error = ""
+
+    # ---------- 频道 ----------
+    async def _find(self, client, chat_id: int, fresh: bool = False) -> Channel:
+        """只凭 ID 找不到频道，要先读一次账号的对话列表。"""
+        if fresh or chat_id not in self._channels:
+            found = {}
+            async for d in client.iter_dialogs():
+                if isinstance(d.entity, Channel):
+                    found[d.id] = d.entity
+            self._channels = found
+        if chat_id not in self._channels:
+            raise PosterError("账号不在这个频道里")
+        return self._channels[chat_id]
+
+    async def check_channel(self, chat_id: int):
+        """不能发帖就抛出原因。"""
+        async with self._use() as client:
+            ch = await self._find(client, chat_id, True)
+            if not ch.creator and not (ch.admin_rights and ch.admin_rights.post_messages):
+                raise PosterError("账号没有在这个频道发帖的权限")
+
+    async def post(self, chat_id: int, text: str, marks: list, path: Optional[str]) -> Tuple[int, bool]:
+        """返回 (帖子编号, Premium emoji 是否保留)。"""
+        async with self._use() as client:
+            ch = await self._find(client, chat_id)
+            # 图片先单独上传：这一步失败时帖子肯定还没发出去。webp 也要当成照片，不能变成文件
+            media = InputMediaUploadedPhoto(await asyncio.wait_for(client.upload_file(path), 180)) if path and os.path.exists(path) else None
+            try:
+                if media:
+                    m = await asyncio.wait_for(client.send_file(ch, media, caption=text, parse_mode=None, formatting_entities=marks), 90)
+                else:
+                    m = await asyncio.wait_for(client.send_message(ch, text, parse_mode=None, formatting_entities=marks), 90)
+            except errors.ServerError as e:
+                raise PosterUnsure(type(e).__name__)
+            except errors.RPCError:
+                raise                   # Telegram 明确拒绝
+            except Exception as e:      # 断线、超时：可能其实已经发出
+                raise PosterUnsure(type(e).__name__)
+            return m.id, not marks or any(isinstance(e, MessageEntityCustomEmoji) for e in m.entities or ())
+
+    async def emoji_packs(self) -> List[dict]:
+        """这个账号加入过的 Premium emoji 包。"""
+        async with self._use() as client:
+            found = await client(GetEmojiStickersRequest(hash=0))
+            return [{"name": s.short_name, "title": s.title, "count": s.count} for s in getattr(found, "sets", ())]
+
+    async def views(self, chat_id: int, ids: Iterable[int]) -> List[Tuple[int, Optional[int], Optional[int]]]:
+        """返回 [(帖子编号, 浏览数, 转发数)]。只读取，不会增加浏览数。"""
+        async with self._use() as client:
+            ch = await self._find(client, chat_id)
+            found = await client.get_messages(ch, ids=list(ids))
+            return [(m.id, m.views, m.forwards) for m in found if m]
+
+
+poster = Poster()
