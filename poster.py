@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 from telethon.tl.functions.messages import GetEmojiStickersRequest
-from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji
+from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji, MessageEntityTextUrl
 
 import config
 import security
@@ -63,18 +63,32 @@ def why(e: Exception) -> str:
     return f"Telegram 没有接受（{type(e).__name__}）"
 
 
-def to_entities(src: str, alts: dict, pattern) -> Tuple[str, list]:
-    """把 <ce:ID> 换成普通 emoji，并标出位置。Telegram 按 UTF-16 计算位置。"""
+def to_entities(src: str, alts: dict, emoji, link) -> Tuple[str, list]:
+    """把 <ce:ID> 换成普通 emoji、文字链接换成文字，并标出位置。Telegram 按 UTF-16 计算位置。"""
     size = lambda s: len(s.encode("utf-16-le")) // 2
-    src, out, marks, last, at = (src or "").strip(), [], [], 0, 0
-    for m in pattern.finditer(src):
-        before, alt = src[last:m.start()], alts.get(m.group(1), "🙂")
-        at += size(before)
-        marks.append(MessageEntityCustomEmoji(at, size(alt), int(m.group(1))))
-        at += size(alt)
-        out += [before, alt]
+    src, out, marks = (src or "").strip(), [], []
+
+    def add(part: str, at: int) -> int:
+        last = 0
+        for m in emoji.finditer(part):
+            before, alt = part[last:m.start()], alts.get(m.group(1), "🙂")
+            at += size(before)
+            marks.append(MessageEntityCustomEmoji(at, size(alt), int(m.group(1))))
+            at += size(alt)
+            out.extend([before, alt])
+            last = m.end()
+        out.append(part[last:])
+        return at + size(part[last:])
+
+    at, last = 0, 0
+    for m in link.finditer(src):
+        start = add(src[last:m.start()], at)
+        here = len(marks)
+        at = add(m.group(2), start)
+        marks.insert(here, MessageEntityTextUrl(start, at - start, m.group(1)))
         last = m.end()
-    return "".join(out) + src[last:], marks
+    add(src[last:], at)
+    return "".join(out), marks
 
 
 class Poster:
@@ -330,7 +344,8 @@ class Poster:
                 raise                   # Telegram 明确拒绝
             except Exception as e:      # 断线、超时：可能其实已经发出
                 raise PosterUnsure(type(e).__name__)
-            return m.id, not marks or any(isinstance(e, MessageEntityCustomEmoji) for e in m.entities or ())
+            has = lambda found: any(isinstance(e, MessageEntityCustomEmoji) for e in found or ())
+            return m.id, not has(marks) or has(m.entities)
 
     async def emoji_packs(self) -> List[dict]:
         """这个账号加入过的 Premium emoji 包。"""

@@ -61,7 +61,7 @@
     .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
-    .ceBox{ position:relative; width:100%; max-height:340px; overflow-y:auto; padding:9px 12px; border:1px solid var(--field); border-radius:8px; background:#fff; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; cursor:text; } .ceBox:focus{ outline:3px solid #F0A400; outline-offset:0; } .ceBox.blank::before{ content:attr(data-hint); position:absolute; color:var(--muted); pointer-events:none; }
+    .ceBox a,.bubble a{ color:#1A73C7; text-decoration:underline; } .ceBox{ position:relative; width:100%; max-height:340px; overflow-y:auto; padding:9px 12px; border:1px solid var(--field); border-radius:8px; background:#fff; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; cursor:text; } .ceBox:focus{ outline:3px solid #F0A400; outline-offset:0; } .ceBox.blank::before{ content:attr(data-hint); position:absolute; color:var(--muted); pointer-events:none; }
     .cePanel{ margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--ground); } .packTabs{ display:flex; gap:4px; overflow-x:auto; padding:3px 3px 8px; } .packTabs button{ flex:none; width:44px; min-height:44px; padding:0; border-color:transparent; font-size:22px; } .packTabs button[aria-pressed=true]{ background:var(--soft); border-color:var(--act); } .packTabs img.ce.ce{ width:28px; height:28px; } .mineList{ max-height:220px; overflow-y:auto; } #emoMine:empty{ display:none; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
@@ -275,7 +275,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=13"></script>
+<script src="/static/i18n.js?v=14"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -531,7 +531,8 @@
   // ================= Premium emoji =================
   // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
   let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
-  const shown = (s) => s.trim().replace(CE, (_, id) => alts[id] || '🙂');
+  const LINK = /<a:((?:https?|tg):\/\/[^\s<>]+)>([^]+?)<\/a>/gi;
+  const shown = (s) => s.trim().replace(LINK, '$2').replace(CE, (_, id) => alts[id] || '🙂');
   const ceUrl = (id, what) => '/api/b/' + bot.id + '/emoji/' + id + '/' + what;
   const ceImg = (id) => { const alt = alts[id] || '🙂'; return el('img', { className: 'ce', alt, src: ceUrl(id, 'image'), loading: 'lazy', onerror() { this.replaceWith(alt); } }); };
   // 预览里会动的 emoji：先放静态图，看得到时才载入动画，看不到就暂停
@@ -571,7 +572,13 @@
     pool = new Map(); for (const n of box.querySelectorAll('span.ce')) pool.set(n.dataset.id, [...(pool.get(n.dataset.id) || []), n]);
     try { box.replaceChildren(...make()); } finally { pool = null; } box.querySelectorAll('video').forEach((v) => v.play().catch(() => {}));
   }
-  function rich(node, text) { redraw(node, () => { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceLive(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); return out; }); }
+  // 文案拆成文字、emoji 和链接
+  function textParts(text, emoji, link) {
+    const cut = (t, re, make, rest) => { const out = []; let last = 0; for (const m of t.matchAll(re)) { out.push(...rest(t.slice(last, m.index)), make(m)); last = m.index + m[0].length; } out.push(...rest(t.slice(last))); return out; };
+    const plain = (t) => cut(t, CE, (m) => emoji(m[1]), (x) => x ? [x] : []);
+    return cut(text, LINK, (m) => link(m[1], plain(m[2])), plain);
+  }
+  const rich = (node, text) => redraw(node, () => textParts(text, ceLive, (url, kids) => el('a', { href: url, target: '_blank', rel: 'noopener', title: url }, ...kids)));
   async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
   // 一次只显示一个 emoji 包，上面一排切换
   let packTab = '';
@@ -618,11 +625,12 @@
   const panels = new Set(), NATIVE = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
   const BROKEN = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text x="12" y="19" font-size="18" text-anchor="middle">🙂</text></svg>');
   const ceNode = (id) => { const n = el('img', { className: 'ce', alt: alts[id] || '🙂', src: ceUrl(id, 'image'), draggable: false }); n.dataset.id = id; return n; };
-  function ceParts(text) { const out = []; let last = 0; for (const m of text.matchAll(CE)) { out.push(text.slice(last, m.index), ceNode(m[1])); last = m.index + m[0].length; } out.push(text.slice(last)); return out.filter((x) => x !== ''); }
+  const ceParts = (text) => textParts(text, ceNode, (url, kids) => el('a', { href: url }, ...kids));
   function ceSource(root) {
     let out = '';
     (function walk(n) { for (const k of n.childNodes) {
       if (k.nodeType === 3) out += k.data.replaceAll('\u00a0', ' '); else if (k.nodeName === 'BR') out += '\n'; else if (k.nodeName === 'IMG') out += k.dataset.id ? '<ce:' + k.dataset.id + '>' : k.alt;
+      else if (k.nodeName === 'A') { const t = ceSource(k), url = k.getAttribute('href'); out += t.trim() && url ? '<a:' + url + '>' + t + '</a>' : t; }
       else { if (/^(DIV|P)$/.test(k.nodeName) && out && !out.endsWith('\n')) out += '\n'; walk(k); }
     } })(root); return out;
   }
@@ -639,12 +647,12 @@
     document.addEventListener('selectionchange', function f() { if (!box.isConnected) { if (box.used) document.removeEventListener('selectionchange', f); return; } box.used = true; saved(); });
     const back = () => { box.focus({ preventScroll: true }); const s = getSelection(); if (range && box.contains(range.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(range); } else { s.selectAllChildren(box); s.collapseToEnd(); } };
     // 手动输入的 <ce:ID> 也换成图
-    const swap = () => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, m = [...n.data.matchAll(CE)][0]; if (m) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); run('insertHTML', htmlOf([ceNode(m[1])])); return; } } };
+    const swap = () => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, m = [...n.data.matchAll(LINK)][0] || [...n.data.matchAll(CE)][0]; if (m) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); run('insertHTML', htmlOf(ceParts(m[0]))); return; } } };
     const sync = () => { NATIVE.set.call(area, ceSource(box).replace(/\n$/, '')); blank(); area.dispatchEvent(new Event('input')); };     // 最后一个换行是浏览器用来撑开空行的
     box.addEventListener('compositionstart', () => { typing = true; }); box.addEventListener('compositionend', () => { typing = false; swap(); sync(); });
     box.addEventListener('input', () => { if (!typing) swap(); sync(); });
     box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertParagraph') { e.preventDefault(); run('insertLineBreak'); } else if (e.inputType.startsWith('format')) e.preventDefault(); });
-    box.addEventListener('paste', (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'); if (t) run('insertHTML', htmlOf(t.split('\n').flatMap((l, i) => [...(i ? [el('br')] : []), ...ceParts(l)]))); });
+    box.addEventListener('paste', (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'); if (t) run('insertHTML', htmlOf(ceParts(t)).replaceAll('\n', '<br>')); });
     for (const k of ['copy', 'cut']) box.addEventListener(k, (e) => { const s = getSelection(); if (s.isCollapsed) return; e.preventDefault(); e.clipboardData.setData('text/plain', ceSource(s.getRangeAt(0).cloneContents())); if (k === 'cut') run('delete'); });
     box.addEventListener('drop', (e) => e.preventDefault());
     box.addEventListener('error', (e) => { if (e.target.nodeName === 'IMG' && e.target.src !== BROKEN) e.target.src = BROKEN; }, true);     // 读不到图也要保留 ID
@@ -652,7 +660,28 @@
     const drawPanel = () => { if (!wrap.isConnected) { panels.delete(drawPanel); return; } panel.replaceChildren(packView(insert), el('button', { type: 'button', className: 'plain emoBtn', textContent: packs.length ? $t('加入更多 emoji') : $t('加入 emoji 包'), onclick: () => openEmoji(insert) })); };
     panel.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });      // 不要抢走光标
     btn.onclick = guard(async () => { const on = panel.hidden; if (on) { await loadEmoji(); panels.add(drawPanel); drawPanel(); } else panels.delete(drawPanel); panel.hidden = !on; btn.setAttribute('aria-expanded', on); });
-    area.closePanel = () => { panel.hidden = true; panels.delete(drawPanel); btn.setAttribute('aria-expanded', 'false'); };
+    // 文字链接：先选文字再加网址，或者直接填两格
+    const lkBtn = el('button', { type: 'button', className: 'plain emoBtn', textContent: $t('文字链接') }), lk = el('div', { className: 'cePanel stack', hidden: true }); btn.after(lkBtn); panel.after(lk); lkBtn.style.marginLeft = '14px'; lkBtn.setAttribute('aria-expanded', 'false');
+    const closeLink = () => { lk.hidden = true; lk.replaceChildren(); lkBtn.setAttribute('aria-expanded', 'false'); };
+    lkBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    lkBtn.onclick = () => {
+      if (!lk.hidden) { closeLink(); return; }
+      const top = range && box.contains(range.startContainer) && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('a'), old = top && box.contains(top) && top.contains(range.endContainer) ? top : null;
+      if (old) { range = document.createRange(); range.selectNodeContents(old); }
+      const keep = range && box.contains(range.commonAncestorContainer) ? range.cloneRange() : null, picked = keep && !keep.collapsed ? shown(ceSource(keep.cloneContents())) : '';
+      const word = input('text', '', 'REGISTER'), url = input('text', old ? old.getAttribute('href') : '', 'https://'), bad = el('p', { className: 'small red', hidden: true }); url.inputMode = 'url'; bad.setAttribute('role', 'alert');
+      const no = (t, x) => { bad.textContent = t; bad.hidden = false; x.focus(); };
+      const save = () => {
+        let u = url.value.trim(); if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+        if (!picked && !word.value.trim()) return no($t('请填写显示的文字'), word); if (!/^(https?|tg):\/\/[^\s<>]+$/i.test(u) || (/^http/i.test(u) && !/^https?:\/\/[^\/?#]+\.[^\/?#]+/i.test(u))) return no($t('网址不正确，例如 https://example.com'), url);
+        closeLink(); range = keep; back(); if (picked) { run('createLink', u); getSelection().collapseToEnd(); } else run('insertHTML', htmlOf([el('a', { href: u }, word.value.trim())])); saved();
+      };
+      const yes = el('button', { type: 'button', className: 'primary', textContent: old ? $t('更新链接') : $t('加入链接'), onclick: save }), acts = el('div', { className: 'row' }, yes, el('button', { type: 'button', className: 'plain', textContent: $t('取消'), onclick: () => { closeLink(); back(); } }));
+      if (old) acts.append(el('button', { type: 'button', className: 'plain red', textContent: $t('移除链接'), onclick: () => { closeLink(); range = keep; back(); run('unlink'); getSelection().collapseToEnd(); saved(); } }));
+      lk.onkeydown = (e) => { if (e.key === 'Enter' && e.target.nodeName === 'INPUT' && !e.isComposing) { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeLink(); back(); } };
+      lk.replaceChildren(picked ? el('p', { className: 'small', textContent: $t('给「{0}」加链接', picked.length > 40 ? picked.slice(0, 40) + '…' : picked) }) : field($t('显示的文字'), word), field($t('网址'), url), bad, acts); lk.hidden = false; lkBtn.setAttribute('aria-expanded', 'true'); (picked ? url : word).focus();
+    };
+    area.closePanel = () => { closeLink();  panel.hidden = true; panels.delete(drawPanel); btn.setAttribute('aria-expanded', 'false'); };
     render();
   }
 
