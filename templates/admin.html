@@ -275,7 +275,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=12"></script>
+<script src="/static/i18n.js?v=13"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -502,8 +502,13 @@
       if (back) { const no = el('button', { type: 'button', className: 'plain', textContent: $t('取消') }); no.onclick = act(no, () => api('/api/poster/cancel', 'POST')); f.lastChild.append(no); }
       f.onsubmit = act(go, () => api('/api/poster/' + path, 'POST', { [key]: inp.value })); box.replaceChildren(el('h2', { textContent: title }), p(note), f); if (back) inp.focus();
     };
-    if (!d.configured) { box.replaceChildren(el('h2', { textContent: $t('先设置 API_ID 和 API_HASH') }), p($t('到 my.telegram.org 登录，打开「API development tools」申请，再把 API_ID 和 API_HASH 填进 Railway 的环境变量，重新部署后回到这里。')), p($t('这两个值等于密码，不要发给别人。'))); return; }
     if (!d.can_login) { box.replaceChildren(el('h2', { textContent: $t('先设置 SECRET_KEY') }), p($t('请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料'))); return; }
+    if (!d.configured || d.editing) {
+      const i = input('text', d.api_id), h = input('password', ''), go = el('button', { className: 'primary', textContent: $t('保存') }), f = el('form', { className: 'stack' }, field('API_ID', i, $t('一串数字')), field('API_HASH', h, $t('32 个英文字母和数字，会加密保存，之后不再显示')), err, el('div', { className: 'row' }, go));
+      i.inputMode = 'numeric'; h.autocomplete = 'off'; f.onsubmit = act(go, () => api('/api/poster/api', 'POST', { api_id: i.value, api_hash: h.value }));
+      if (d.editing) f.lastChild.append(el('button', { type: 'button', className: 'plain', textContent: $t('取消'), onclick: () => drawPoster({ ...d, editing: false }) }));
+      box.replaceChildren(el('h2', { textContent: $t('填写 API_ID 和 API_HASH') }), el('ol', { className: 'pfSteps', style: 'margin:0' }, el('li', {}, $t('打开') + ' ', el('a', { href: 'https://my.telegram.org/apps', target: '_blank', rel: 'noopener', textContent: 'my.telegram.org' }), $t('，用手机号登录。')), el('li', { textContent: $t('打开「API development tools」，App title 和 Short name 填什么都可以，再按 Create。') }), el('li', { textContent: $t('把 api_id 和 api_hash 复制到下面。') })), p($t('这两个值等于密码，不要发给别人。')), f); return;
+    }
     if (d.step === 'code') { const i = input('text', ''); i.inputMode = 'numeric'; i.autocomplete = 'one-time-code'; step($t('输入验证码'), $t('Telegram 已把验证码发到这个账号的 Telegram App，没有的话会用短信。'), $t('验证码'), i, 'code', 'code', $t('下一步'), true); return; }
     if (d.step === 'password') { const i = input('password', ''); i.autocomplete = 'off'; step($t('输入两步验证密码'), $t('这个账号开了两步验证。密码只用来登录，不会保存。'), $t('两步验证密码'), i, 'password', 'password', $t('登录'), true); return; }
     if (a && !d.error) {
@@ -515,6 +520,7 @@
       return;
     }
     const i = input('tel', '', '+60…'); step(a ? $t('重新登录') : $t('登录发帖账号'), (a ? tr(d.error) + ' ' : '') + $t('准备一个有 Premium 的账号，最好不是私人主号。它只会在你打开的频道发帖，群发仍由 bot 负责。登录资料会加密保存。'), $t('手机号（带国家区号）'), i, 'start', 'phone', $t('发送验证码'));
+    if (!a) box.querySelector('form').lastChild.append(el('button', { type: 'button', className: 'plain', textContent: $t('更改 API_ID'), onclick: () => drawPoster({ ...d, editing: true }) }));
     if (a) { const x = el('button', { type: 'button', className: 'plain red', textContent: $t('移除') }); x.onclick = act(x, () => api('/api/poster', 'DELETE')); box.querySelector('form').lastChild.append(x); }
   };
   const loadPoster = guard(async () => {

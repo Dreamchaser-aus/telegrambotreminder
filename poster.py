@@ -25,6 +25,7 @@ logging.getLogger("telethon").setLevel(logging.WARNING)
 logger = logging.getLogger("poster")
 
 KEY = "poster"
+API_KEY = "poster_api"
 IDLE = 60               # 闲置多少秒后断开
 LOGIN_TTL = 600         # 登录步骤多久没完成就作废
 CONNECT_WAIT = 40
@@ -52,7 +53,7 @@ def why(e: Exception) -> str:
         (errors.PhoneCodeInvalidError, "验证码不正确"),
         (errors.PhoneCodeExpiredError, "验证码已过期，请重新开始"),
         (errors.PasswordHashInvalidError, "两步验证密码不正确"),
-        (errors.ApiIdInvalidError, "API_ID 或 API_HASH 不正确，请到 Railway 检查"),
+        (errors.ApiIdInvalidError, "API_ID 或 API_HASH 不正确，请重新填写"),
         ((errors.UnauthorizedError, errors.AuthKeyError), DEAD),
     ):
         if isinstance(e, kind):
@@ -88,7 +89,28 @@ class Poster:
     # ---------- 资料 ----------
     @property
     def configured(self) -> bool:
-        return bool(config.API_ID and config.API_HASH)
+        return self.api() is not None
+
+    @staticmethod
+    def api() -> Optional[Tuple[int, str]]:
+        """后台填写的优先，没有才用环境变量。"""
+        with SessionLocal() as db:
+            row = db.get(Meta, API_KEY)
+        saved = security.decrypt(row.value) if row else ""      # SECRET_KEY 改过就解不开，要重新填写
+        if saved:
+            api_id, api_hash = saved.split(":")
+            return int(api_id), api_hash
+        return (int(config.API_ID), config.API_HASH) if config.API_ID and config.API_HASH else None
+
+    async def set_api(self, api_id: str, api_hash: str):
+        if security.SECRET_IS_TEMP:
+            raise PosterError("请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料")
+        if self._load() and self.configured:      # 旧资料解不开时要让他重填
+            raise PosterError("请先移除目前的账号")
+        await self.cancel()
+        with SessionLocal() as db:
+            db.merge(Meta(key=API_KEY, value=security.encrypt(f"{api_id}:{api_hash}")))
+            db.commit()
 
     @staticmethod
     def _load() -> Optional[dict]:
@@ -113,12 +135,13 @@ class Poster:
 
     def status(self) -> dict:
         data = self._load()
-        return {"configured": self.configured, "can_login": not security.SECRET_IS_TEMP, "error": self.error, "step": self._login["step"] if self._login else "",
+        api = self.api()
+        return {"configured": api is not None, "api_id": str(api[0]) if api else "", "can_login": not security.SECRET_IS_TEMP, "error": self.error, "step": self._login["step"] if self._login else "",
                 "account": {k: data.get(k) for k in ("name", "username", "phone", "premium")} if data else None}
 
-    @staticmethod
-    def _new(session: str = "") -> TelegramClient:
-        return TelegramClient(StringSession(session), int(config.API_ID), config.API_HASH, receive_updates=False,
+    @classmethod
+    def _new(cls, session: str = "") -> TelegramClient:
+        return TelegramClient(StringSession(session), *cls.api(), receive_updates=False,
                               device_model="TraxSend", app_version="1.0", system_version="Server")
 
     # ---------- 连线 ----------
@@ -194,7 +217,7 @@ class Poster:
 
     async def start_login(self, phone: str):
         if not self.configured:
-            raise PosterError("请先在 Railway 设置 API_ID 和 API_HASH")
+            raise PosterError("请先填写 API_ID 和 API_HASH")
         if security.SECRET_IS_TEMP:
             raise PosterError("请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料")
         if self._load() and not self.error:
