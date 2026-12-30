@@ -39,20 +39,36 @@ REASONS = (
 # 自定义表情：<ce:123>、＜ce：123＞、< ce : 123 >
 CE_PATTERN = re.compile(r"[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]", re.IGNORECASE)
 
+# 文字链接：<a:https://网址>显示的文字</a>，文字里可以有 Premium emoji
+LINK_PATTERN = re.compile(r"<a:((?:https?|tg)://[^\s<>]+)>(.+?)</a>", re.IGNORECASE | re.DOTALL)
+
+
+def plain_text(src: str, alts: Optional[dict] = None) -> str:
+    """只留下看得见的文字：Premium emoji 换成普通 emoji，链接只留文字。"""
+    return CE_PATTERN.sub(lambda m: (alts or {}).get(m.group(1), "🙂"), LINK_PATTERN.sub(r"\2", src or ""))
+
 
 def render_text(src: str, alts: Optional[dict] = None, plain: bool = False):
-    """有自定义表情时转成 HTML，否则原样发送。返回 (文字, parse_mode)。
-    alts：emoji ID → 对应的普通 emoji，显示不了 Premium emoji 的地方会看到它；plain：全部改用普通 emoji。"""
-    alts = alts or {}
-    if plain:
-        return CE_PATTERN.sub(lambda m: alts.get(m.group(1), "🙂"), src or ""), None
-    if not CE_PATTERN.search(src or ""):
-        return src, None
+    """有自定义表情或文字链接时转成 HTML，否则原样发送。返回 (文字, parse_mode)。
+    alts：emoji ID → 对应的普通 emoji，显示不了 Premium emoji 的地方会看到它；plain：emoji 全部改用普通的，链接照旧。"""
+    src, alts = src or "", alts or {}
+    if not LINK_PATTERN.search(src) and (plain or not CE_PATTERN.search(src)):
+        return plain_text(src, alts), None
+
+    def emoji(part: str) -> str:
+        if plain:
+            return html.escape(plain_text(part, alts), quote=False)
+        out, last = [], 0
+        for m in CE_PATTERN.finditer(part):
+            out += [html.escape(part[last:m.start()], quote=False), f'<tg-emoji emoji-id="{m.group(1)}">{alts.get(m.group(1), "🙂")}</tg-emoji>']
+            last = m.end()
+        return "".join(out) + html.escape(part[last:], quote=False)
+
     out, last = [], 0
-    for m in CE_PATTERN.finditer(src):
-        out += [html.escape(src[last:m.start()], quote=False), f'<tg-emoji emoji-id="{m.group(1)}">{alts.get(m.group(1), "🙂")}</tg-emoji>']
+    for m in LINK_PATTERN.finditer(src):
+        out += [emoji(src[last:m.start()]), f'<a href="{html.escape(m.group(1))}">{emoji(m.group(2))}</a>']
         last = m.end()
-    return "".join(out) + html.escape(src[last:], quote=False), "HTML"
+    return "".join(out) + emoji(src[last:]), "HTML"
 
 
 def keyboard(rows, plain: bool = False, username: str = "") -> Optional[InlineKeyboardMarkup]:
@@ -284,7 +300,7 @@ class BotRunner:
         except BadRequest as e:     # 图片或按钮被 Telegram 拒绝：至少把文字发出去
             logger.warning("bot %s 的 %s 回复改发纯文字: %s", self.id, kind, e)
             self._photo_ids.pop(image, None)
-            await self.bot.send_message(chat_id, render_text(text, c["alts"], True)[0])
+            await self.bot.send_message(chat_id, plain_text(text, c["alts"]))
 
     async def on_button(self, update: Update, _):
         q = update.callback_query
@@ -689,7 +705,7 @@ class BotRunner:
         people = self.audience(to_users, targets)
         problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg and not once else "没有发送对象" if not people else ""
         text = once["text"] if once else msg.text if msg else ""
-        snippet = render_text(text, self.alts(), True)[0][:200] or ("（图片、视频或其他内容）" if once else "")
+        snippet = plain_text(text, self.alts())[:200] or ("（图片、视频或其他内容）" if once else "")
         sid = self.create(kind=kind, actor=actor, snippet=snippet, status="skipped" if problem else "pending", note=problem)
         if not problem:
             c = {**once, "alts": self.alts(), "username": self.bot.username} if once else self.content(msg)
@@ -737,7 +753,7 @@ class BotRunner:
 
     async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
         """用 Premium 账号发到频道，返回帖子编号；确定没发出去时返回 None，改由 bot 发送。"""
-        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN)
+        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN, LINK_PATTERN)
         self._posting.add(chat_id)
         try:
             mid, kept = await poster.post(chat_id, text, marks, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)

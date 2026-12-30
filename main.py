@@ -31,7 +31,7 @@ from db import SessionLocal, init_db
 from migrate import migrate
 from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
 from poster import PosterError, poster
-from runner import CE_PATTERN, BotRunner
+from runner import BotRunner, plain_text
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)      # INFO 级会把 token 写进日志
@@ -556,7 +556,7 @@ async def save_image(file: UploadFile, bot_id: int, prefix: str = "") -> str:
 
 
 def check_length(text: str, has_image: bool):
-    size = len(CE_PATTERN.sub("🙂", text).encode("utf-16-le")) // 2      # Telegram 按 UTF-16 计算字数
+    size = len(plain_text(text).encode("utf-16-le")) // 2      # Telegram 按 UTF-16 计算字数
     if size > (1024 if has_image else 4096):
         raise HTTPException(400, "文字超出 Telegram 上限（带图片 1024 字，不带图片 4096 字）")
 
