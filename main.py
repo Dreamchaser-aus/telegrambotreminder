@@ -28,7 +28,8 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
+from poster import PosterError, poster
 from runner import CE_PATTERN, BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
@@ -99,6 +100,7 @@ async def lifespan(_: FastAPI):
     yield
     scheduler.shutdown(wait=False)
     await asyncio.gather(*(r.stop() for r in runners.values()), return_exceptions=True)
+    await poster.close()
 
 
 app = FastAPI(title="TraxSend", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -354,9 +356,9 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Member, Chat, Subscriber, AccountBot):
+        for model in (Send, SendPost, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Member, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
-        db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"]) | Meta.key.like(f"quiet:{bot_id}:%")))
+        db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"]) | Meta.key.like(f"quiet:{bot_id}:%") | Meta.key.like(f"account:{bot_id}:%")))
         db.delete(row)
         db.commit()
     runner = runners.pop(bot_id, None)
@@ -424,6 +426,64 @@ def api_delete_account(account_id: int, _: Me = Depends(need_owner)):
         db.execute(delete(Account).where(Account.id == account_id))
         db.commit()
     return {"ok": True}
+
+
+# ================= 发帖账号（主管理员） =================
+def no_store(data: dict) -> Response:
+    return Response(json.dumps(data, ensure_ascii=False), media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/poster")
+async def api_poster(refresh: bool = False, _: Me = Depends(need_owner)):
+    if refresh and poster.status()["account"]:
+        try:
+            await poster.refresh()
+        except PosterError as e:
+            return no_store({**poster.status(), "error": poster.error or str(e)})
+    return no_store(poster.status())
+
+
+async def login_step(run) -> dict:
+    try:
+        await run
+    except PosterError as e:
+        raise HTTPException(400, str(e))
+    return poster.status()
+
+
+@app.post("/api/poster/start")
+async def api_poster_start(payload: dict, _: Me = Depends(need_owner)):
+    phone = re.sub(r"[\s()-]", "", str(payload.get("phone") or ""))
+    if not re.fullmatch(r"\+?\d{7,16}", phone):
+        raise HTTPException(400, "手机号不正确，请带上国家区号，例如 +60")
+    return await login_step(poster.start_login(phone))
+
+
+@app.post("/api/poster/code")
+async def api_poster_code(payload: dict, _: Me = Depends(need_owner)):
+    code = re.sub(r"\D", "", str(payload.get("code") or ""))
+    if not code:
+        raise HTTPException(400, "请填写验证码")
+    return await login_step(poster.enter_code(code))
+
+
+@app.post("/api/poster/password")
+async def api_poster_password(payload: dict, _: Me = Depends(need_owner)):
+    if not payload.get("password"):
+        raise HTTPException(400, "请填写两步验证密码")
+    return await login_step(poster.enter_password(str(payload["password"])))
+
+
+@app.post("/api/poster/cancel")
+async def api_poster_cancel(_: Me = Depends(need_owner)):
+    await poster.cancel()
+    return poster.status()
+
+
+@app.delete("/api/poster")
+async def api_poster_logout(_: Me = Depends(need_owner)):
+    await poster.logout()
+    return poster.status()
 
 
 # ================= 以下都属于某一个 bot =================
@@ -840,12 +900,12 @@ async def api_set_photo(file: UploadFile = File(...), r: BotRunner = Depends(nee
 @app.get("/api/b/{bot_id}/chats")
 def api_chats(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
-        quiet = set(db.scalars(select(Meta.key).where(Meta.key.like(f"quiet:{r.id}:%"))))
+        quiet = set(db.scalars(select(Meta.key).where(Meta.key.like(f"quiet:{r.id}:%") | Meta.key.like(f"account:{r.id}:%"))))
         chats = [{"id": str(c.chat_id), "kind": c.kind, "title": c.title, "active": c.active, "to_users": c.to_users,
                   "targets": [str(x) for x in json.loads(c.targets)], "mode": c.mode,
-                  "quiet": r.quiet_key(c.chat_id) in quiet, "quiet_fail": c.chat_id in r.quiet_fail}
+                  "account": r.account_key(c.chat_id) in quiet, "quiet": r.quiet_key(c.chat_id) in quiet, "quiet_fail": c.chat_id in r.quiet_fail}
                  for c in db.scalars(select(Chat).where(Chat.bot_id == r.id).order_by(Chat.title))]
-    return {"chats": chats, "delay": r.delay, "users": r.subscriber_count()}
+    return {"chats": chats, "poster": poster.ready, "delay": r.delay, "users": r.subscriber_count()}
 
 
 @app.post("/api/b/{bot_id}/chats")
@@ -912,6 +972,28 @@ async def api_quiet_chat(chat_id: int, payload: dict, r: BotRunner = Depends(nee
     return {"ok": True}
 
 
+@app.put("/api/b/{bot_id}/chats/{chat_id}/account")
+async def api_account_chat(chat_id: int, payload: dict, r: BotRunner = Depends(need_bot)):
+    """后台发到这个频道的消息，改由 Premium 账号发帖。"""
+    on = payload.get("on") is True
+    with SessionLocal() as db:
+        c = db.get(Chat, (r.id, chat_id))
+        if not c or c.kind != "channel":
+            raise HTTPException(404, "找不到这个频道")
+    if on:
+        try:
+            await poster.check_channel(chat_id)
+        except PosterError as e:
+            raise HTTPException(400, str(e))
+    with SessionLocal() as db:
+        if on:
+            db.merge(Meta(key=r.account_key(chat_id), value="1"))
+        else:
+            db.execute(delete(Meta).where(Meta.key == r.account_key(chat_id)))
+        db.commit()
+    return {"ok": True}
+
+
 @app.delete("/api/b/{bot_id}/chats/{chat_id}")
 async def api_leave_chat(chat_id: int, r: BotRunner = Depends(need_bot)):
     need_running(r)
@@ -927,6 +1009,23 @@ async def api_leave_chat(chat_id: int, r: BotRunner = Depends(need_bot)):
 
 
 # ---- 发送与记录 ----
+def post_link(chat_id: int, message_id: int) -> str:
+    return f"https://t.me/c/{str(chat_id)[4:]}/{message_id}"        # 频道成员才打得开，私密频道也适用
+
+
+@app.get("/api/b/{bot_id}/views")
+async def api_views(r: BotRunner = Depends(need_bot)):
+    """每次发送在频道留下的帖子和浏览数。"""
+    await r.refresh_views()
+    out = {}
+    with SessionLocal() as db:
+        recent = select(Send.id).where(Send.bot_id == r.id).order_by(desc(Send.id)).limit(50)
+        for p, title in db.execute(select(SendPost, Chat.title).outerjoin(Chat, (Chat.chat_id == SendPost.chat_id) & (Chat.bot_id == SendPost.bot_id))
+                                   .where(SendPost.send_id.in_(recent))):
+            out.setdefault(str(p.send_id), []).append({"title": title or str(p.chat_id), "link": post_link(p.chat_id, p.message_id), "views": p.views, "forwards": p.forwards})
+    return {"poster": poster.ready, "posts": out}
+
+
 @app.get("/api/b/{bot_id}/sends")
 def api_sends(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:

@@ -175,6 +175,17 @@ class SendResult(Base):
     reason: Mapped[str]   = mapped_column(String(200), default="")
 
 
+class SendPost(Base):
+    """某次发送在频道里留下的帖子，用来显示浏览数。"""
+    __tablename__ = "send_posts"
+    send_id: Mapped[int]    = mapped_column(Integer, primary_key=True, autoincrement=False)
+    chat_id: Mapped[int]    = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    bot_id: Mapped[int]     = mapped_column(Integer, index=True)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    views: Mapped[Optional[int]]    = mapped_column(Integer, nullable=True)     # 空 = 还没读到
+    forwards: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
 # ================= 单 bot 版的旧表：只在搬迁时读取，不再写入 =================
 class User(Base):
     __tablename__ = "users"

@@ -129,6 +129,10 @@
       <div class="stack" id="accList"></div>
     </div>
 
+    <div class="panel" id="p-poster" hidden>
+      <section class="card pad stack" id="posterBox" style="max-width:640px"></section>
+    </div>
+
     <div class="panel" id="p-messages" hidden>
       <section class="setup" id="setup" hidden></section>
       <div class="cols">
@@ -207,6 +211,7 @@
 
     <div class="panel" id="p-logs" hidden>
       <p class="muted">最近 50 次。送达表示 Telegram 已收下，不代表对方看过。</p>
+      <p class="muted" id="viewNote" hidden></p>
       <div class="stack" id="logList"></div>
     </div>
 
@@ -251,7 +256,7 @@
   <dialog id="where" aria-labelledby="whereTitle"><h2 id="whereTitle"></h2><div id="whereList"></div><div class="btns"><button id="whereClose">关闭</button></div></dialog>
   <dialog id="emo" aria-labelledby="emoTitle">
     <div class="head"><h2 id="emoTitle" style="margin:0">Premium emoji</h2><button id="emoClose">关闭</button></div>
-    <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道里会显示成普通 emoji。</p>
+    <p class="small muted" style="margin-top:6px">bot 拥有者的 Telegram 账号要有 Premium 才会生效。私聊和群组可以用；频道要先在「频道群组」页打开「用 Premium 账号发帖」。</p>
     <div id="emoPacks"></div>
     <div class="emoAdd"><label class="lab" for="emoRef">加入 emoji 包</label><div class="find" style="margin:0"><input type="text" id="emoRef" placeholder="t.me/addemoji/…"/><button class="primary" id="emoAdd">加入</button></div>
       <p class="small muted">在 Telegram 点一个 Premium emoji，打开它的 emoji 包，再复制分享链接。</p><p class="red" id="emoErr" role="alert" hidden></p></div>
@@ -266,7 +271,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=10"></script>
+<script src="/static/i18n.js?v=11"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -336,6 +341,7 @@
   const face = (x) => { const f = el('span', { className: 'face' }); f.style.setProperty('--c', x.color); f.setAttribute('aria-hidden', 'true'); fillFace(f, x); return f; };
   const ICONS = {
     team: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2.1.8 3.5 2.8 3.5 5.5',
+    poster: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8L12 3.5Z',
     lang: 'M3 6h10M8 3.5V6M11 6c-.8 4-3.6 7.2-7.5 9M5.5 9.5c1.3 2.4 3.3 4.2 6 5.3M12 20.5l4.5-10 4.5 10M13.6 17h5.8',
     key: 'M8 19a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM11.2 11.3 19.5 3M16 6.5l3 3',
     out: 'M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H14M10 12h11M17.5 8.5 21 12l-3.5 3.5',
@@ -356,11 +362,12 @@
       if (bot && bot.id === x.id) a.setAttribute('aria-current', 'true'); return a;
     }));
     const team = tool(el('a', { href: '#/team' }), 'team', $t('同事账号')); if (view === 'team') team.setAttribute('aria-current', 'page');
+    const star = tool(el('a', { href: '#/poster' }), 'poster', $t('发帖账号')); if (view === 'poster') star.setAttribute('aria-current', 'page');
     const lang = langButton(''); tool(lang, 'lang', lang.textContent);
-    $('sideEnd').replaceChildren(me.owner ? team : tool(el('button', { onclick: changePassword }), 'key', $t('修改我的密码')), lang, el('form', { action: '/logout', method: 'post' }, tool(el('button'), 'out', $t('退出（{0}）', me.name))));
+    $('sideEnd').replaceChildren(...(me.owner ? [team, star] : [tool(el('button', { onclick: changePassword }), 'key', $t('修改我的密码'))]), lang, el('form', { action: '/logout', method: 'post' }, tool(el('button'), 'out', $t('退出（{0}）', me.name))));
     $('nav').replaceChildren(...(bot ? PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
     $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; if (bot) fillFace($('topFace'), bot);
-    $('topName').textContent = bot ? bot.name : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
+    $('topName').textContent = bot ? bot.name : view === 'poster' ? $t('发帖账号') : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
     $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = $t('「{0}」{1}{2}{3}', bot.name, stateOf(bot)[0], bot.error ? $t('：{0}', tr(bot.error)) : '', bot.state === 'off' ? $t('，不会发送也不会接收消息') : '');
     document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
   }
@@ -370,7 +377,7 @@
   function nextOf(plan) { const now = nowMins(), list = [...plan].sort((a, c) => mins(a) - mins(c)), today = list.find((s) => mins(s) > now), n = today || list[0]; return n && { time: hhmm(n), today: !!today, wait: mins(n) - now + (today ? 0 : 1440) }; }
   function drawNext() {
     if (!me) return;
-    if (!bot) { $('topNote').textContent = view === 'team' ? $t('每人用自己的账号登录，只看到分配给他的品牌') : me.bots.length ? $t('{0} 个品牌，共 {1} 位订阅者', me.bots.length, me.bots.reduce((n, x) => n + x.users, 0)) : ''; return; }
+    if (!bot) { $('topNote').textContent = view === 'poster' ? $t('用你的 Premium 账号在频道发帖') : view === 'team' ? $t('每人用自己的账号登录，只看到分配给他的品牌') : me.bots.length ? $t('{0} 个品牌，共 {1} 位订阅者', me.bots.length, me.bots.reduce((n, x) => n + x.users, 0)) : ''; return; }
     const n = nextOf(bot.plan); $('topNote').textContent = !bot.enabled ? $t('已停用') : n ? $t('下一次发送：{0}{1}，还有 {2}', n.today ? $t('今天 ') : $t('明天 '), n.time, span(n.wait)) : $t('没有排程，目前不会自动发送');
   }
   // 一行一个品牌，横向是 24 小时
@@ -396,7 +403,7 @@
   function tick() { drawNext(); if (view === 'overview') drawGuide($('guide'), me.bots, true); if (view === 'schedules' && bot) drawGuide($('guide1'), [bot], false); }
   const stateOf = (x) => ({ running: [$t('运行中'), 'go'], starting: [$t('启动中'), 'warn'], error: [$t('出错'), 'bad'], off: [$t('已停用'), ''] }[x.state]);
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
-  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
+  const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), poster: () => loadPoster(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
   async function route() {
     if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(memTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close(); if ($('where').open) $('where').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
@@ -404,7 +411,7 @@
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
     if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
-    view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : a === 'team' && me.owner ? 'team' : 'overview';
+    view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : (a === 'team' || a === 'poster') && me.owner ? a : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
   }
@@ -480,6 +487,36 @@
     if ($('sidebar').classList.contains('open')) toggleMenu(false); const o = el('input', { type: 'password', autocomplete: 'current-password' }), n = input('password');
     form($t('修改我的密码'), '', [field($t('目前的密码'), o), field($t('新密码'), n, $t('至少 10 个字符'))], $t('修改'), async () => { await api('/api/me/password', 'POST', { old: o.value, new: n.value }); toast($t('密码已修改，其他设备需要重新登录')); });
   }
+
+  // ================= 发帖账号 =================
+  const drawPoster = (d) => {
+    const box = $('posterBox'), a = d.account, p = (t, c) => el('p', { className: c || 'muted', textContent: t });
+    const err = p('', 'red'); err.hidden = true; err.setAttribute('role', 'alert');
+    const act = (btn, run) => async (e) => { if (e) e.preventDefault(); btn.disabled = true; err.hidden = true; try { drawPoster(await run()); } catch (x) { err.textContent = x.message; err.hidden = false; btn.disabled = false; if (/过期|重新开始|expired/.test(x.message)) { const s = await api('/api/poster'); if (!s.step) { drawPoster(s); toast(x.message); } } } };
+    const step = (title, note, name, inp, path, key, yes, back) => {
+      const go = el('button', { className: 'primary', textContent: yes }), f = el('form', { className: 'stack' }, field(name, inp), err, el('div', { className: 'row' }, go));
+      if (back) { const no = el('button', { type: 'button', className: 'plain', textContent: $t('取消') }); no.onclick = act(no, () => api('/api/poster/cancel', 'POST')); f.lastChild.append(no); }
+      f.onsubmit = act(go, () => api('/api/poster/' + path, 'POST', { [key]: inp.value })); box.replaceChildren(el('h2', { textContent: title }), p(note), f); if (back) inp.focus();
+    };
+    if (!d.configured) { box.replaceChildren(el('h2', { textContent: $t('先设置 API_ID 和 API_HASH') }), p($t('到 my.telegram.org 登录，打开「API development tools」申请，再把 API_ID 和 API_HASH 填进 Railway 的环境变量，重新部署后回到这里。')), p($t('这两个值等于密码，不要发给别人。'))); return; }
+    if (!d.can_login) { box.replaceChildren(el('h2', { textContent: $t('先设置 SECRET_KEY') }), p($t('请先在 Railway 设置 SECRET_KEY，才能安全保存登录资料'))); return; }
+    if (d.step === 'code') { const i = input('text', ''); i.inputMode = 'numeric'; i.autocomplete = 'one-time-code'; step($t('输入验证码'), $t('Telegram 已把验证码发到这个账号的 Telegram App，没有的话会用短信。'), $t('验证码'), i, 'code', 'code', $t('下一步'), true); return; }
+    if (d.step === 'password') { const i = input('password', ''); i.autocomplete = 'off'; step($t('输入两步验证密码'), $t('这个账号开了两步验证。密码只用来登录，不会保存。'), $t('两步验证密码'), i, 'password', 'password', $t('登录'), true); return; }
+    if (a && !d.error) {
+      const off = el('button', { className: 'plain red', textContent: $t('登出并移除') });
+      off.onclick = async () => { if (await ask($t('移除发帖账号？'), $t('之后频道帖子会改由 bot 发送，Premium emoji 会变成普通 emoji，浏览数也不再更新。'), $t('登出并移除'), true)) act(off, () => api('/api/poster', 'DELETE'))(); };
+      box.replaceChildren(el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: a.name || '@' + a.username }), el('div', { className: 'row', style: 'gap:2px 10px' }, tag(a.premium ? $t('Premium 有效') : $t('没有 Premium'), a.premium ? 'go' : 'bad'), el('span', { className: 'small muted', textContent: [a.username ? '@' + a.username : '', a.phone].filter(Boolean).join('　') }))), off), err,
+        ...(a.premium ? [] : [p($t('这个账号没有 Premium，发出的 Premium emoji 会变成普通 emoji。'), 'red')]),
+        el('ol', { className: 'pfSteps', style: 'margin:0' }, ...[$t('在 Telegram 把这个账号设为频道管理员，开启「发布消息」权限。'), $t('到品牌的「频道群组」页，打开「用 Premium 账号发帖」。'), $t('之后排程和立即群发发到这个频道时，就会用这个账号发帖。')].map((x) => el('li', { textContent: x }))));
+      return;
+    }
+    const i = input('tel', '', '+60…'); step(a ? $t('重新登录') : $t('登录发帖账号'), (a ? tr(d.error) + ' ' : '') + $t('准备一个有 Premium 的账号，最好不是私人主号。它只会在你打开的频道发帖，群发仍由 bot 负责。登录资料会加密保存。'), $t('手机号（带国家区号）'), i, 'start', 'phone', $t('发送验证码'));
+    if (a) { const x = el('button', { type: 'button', className: 'plain red', textContent: $t('移除') }); x.onclick = act(x, () => api('/api/poster', 'DELETE')); box.querySelector('form').lastChild.append(x); }
+  };
+  const loadPoster = guard(async () => {
+    $('posterBox').replaceChildren(el('p', { className: 'muted', textContent: $t('正在读取…') }));
+    const d = await api('/api/poster?refresh=1'); if (view === 'poster') drawPoster(d);
+  });
 
   // ================= Premium emoji =================
   // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
@@ -759,7 +796,8 @@
   });
 
   // ================= 频道与群组 =================
-  const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; drawChats(d.delay); });
+  const loadChats = guard(async () => { const d = await b('chats'); chats = d.chats; subs = d.users; hasPoster = d.poster; drawChats(d.delay); });
+  let hasPoster = false; const setAccount = guard(async (c, on) => { try { await b('chats/' + c.id + '/account', 'PUT', { on }); toast(on ? $t('已打开，之后会用 Premium 账号在这个频道发帖') : $t('已关闭，之后由 bot 发帖')); } finally { await loadChats(); } });
   const setChat = guard(async (c, change) => { try { await b('chats/' + c.id, 'PATCH', change); toast($t('已保存，对之后的新帖子生效')); } finally { await loadChats(); } });
   const setQuiet = guard(async (g, on) => { try { await b('chats/' + g.id + '/quiet', 'PUT', { on }); toast(on ? $t('已开启，之后的加入和离开提示会自动删除') : $t('已关闭，之后会照常显示提示')); } finally { await loadChats(); } });
   const leaveBtn = (c) => label(el('button', { className: 'plain red', textContent: $t('移除'), onclick: () => leaveChat(c) }), $t('移除 {0}', c.title));
@@ -775,7 +813,9 @@
         list.append(...grps.map((g) => check(g.title + (g.active ? '' : $t('（bot 已不在群里）')), c.targets.includes(g.id), (v) => setChat(c, { targets: v ? [...c.targets, g.id] : c.targets.filter((x) => x !== g.id) })))); box.append(list);
       } else box.append(el('p', { className: 'muted', textContent: $t('还没有群组。把 bot 加进群后会显示在这里。') }));
       const sel = el('select', { onchange: (e) => setChat(c, { mode: e.target.value }) }, el('option', { value: 'forward', textContent: $t('显示来自哪个频道（浏览数会一起计算）') }), el('option', { value: 'copy', textContent: $t('隐藏来源，像 bot 自己发的（不计浏览数）') })); sel.value = c.mode;
-      card.append(box, field($t('转发方式'), sel)); return card;
+      const acc = el('div', {}, check($t('用 Premium 账号发帖'), c.account, (v) => setAccount(c, v)), el('p', { className: 'small ' + (c.account && !hasPoster ? 'red' : 'muted'), textContent: hasPoster ? $t('后台发到这个频道的消息会由发帖账号发出，可以显示 Premium emoji。账号要是频道管理员。') : c.account ? $t('发帖账号目前不能用，会改由 bot 发送。请主管理员到「发帖账号」检查。') : $t('要先由主管理员在「发帖账号」登录。') }));
+      acc.querySelector('input').disabled = !hasPoster && !c.account;
+      card.append(box, field($t('转发方式'), sel), acc); return card;
     }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有连接频道') }), el('p', { className: 'muted', textContent: $t('在 Telegram 把 {0} 设为频道管理员，它就会出现在这里。', bot.username ? '@' + bot.username : $t('这个 bot')) }))]));
     $('groupHead').textContent = $t('群组（{0}）', grps.length);
     $('chatGroups').replaceChildren(...(grps.length ? grps.map((g) => el('div', { className: 'grp' + (g.active ? '' : ' off') }, el('div', { className: 'head' }, el('b', { textContent: g.title + (g.active ? '' : $t('（bot 已不在群里）')), style: 'overflow-wrap:anywhere' }), leaveBtn(g)), check($t('隐藏加入和离开的提示'), g.quiet, (v) => setQuiet(g, v)), ...(g.quiet && g.quiet_fail ? [el('p', { className: 'small red', textContent: $t('删除失败，请在 Telegram 给 bot 开启「删除消息」权限') })] : []))) : [el('p', { className: 'muted', style: 'padding-top:8px', textContent: $t('还没有群组') })]));
@@ -793,15 +833,26 @@
       const [t, tone] = STATUS[r.status] || [r.status, ''], live = r.status === 'pending' || r.status === 'sending';
       const head = el('div', { className: 'head' }, el('div', { className: 'row' }, tag(t, tone), el('b', { textContent: when(r.created_at) }), el('span', { className: 'muted', textContent: origin(r) })));
       if (live) head.append(el('button', { className: 'plain red', textContent: r.status === 'pending' ? $t('取消') : $t('停止'), onclick: () => stopLog(r) }));
-      const card = el('article', { className: 'card log' }, head, el('div', { className: 'what', textContent: tr(r.snippet, true) }));
+      const card = el('article', { className: 'card log', id: 'log' + r.id }, head, el('div', { className: 'what', textContent: tr(r.snippet, true) }));
       if (r.total) {
         const num = (n, t, k) => el(r.details ? 'button' : 'span', r.details ? { className: 'num', title: $t('查看名单'), onclick: () => openWho(r, k) } : {}, el('em', { className: k[0] }), el('b', { textContent: n }), ' ' + t);
         card.append(bar(r), el('div', { className: 'nums' }, num(r.sent, $t('送达'), 'sent'), num(r.blocked, $t('拉黑或移除'), 'blocked'), num(r.failed, $t('失败'), 'failed'), el('span', { className: 'muted', style: 'align-self:center', textContent: $t('共 {0} 个对象{1}', r.total, r.details ? '' : r.status === 'sending' ? $t('，名单稍后可以查看') : $t('，这次没有记录名单')) })));
       }
       if (r.note) card.append(el('p', { className: 'small muted', textContent: tr(r.note) })); return card;
     }) : [el('div', { className: 'card empty' }, el('h2', { textContent: $t('还没有发送过') }), el('p', { className: 'muted', textContent: $t('定时发送、立即群发和频道转发都会记在这里。') }))]));
-    if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+    drawViews(); if (rows.some((r) => r.status === 'pending' || r.status === 'sending')) logTimer = setTimeout(loadLogs, 3000);
+    const v = await b('views'); if (view !== 'logs') return; posts = { bot: bot.id, ...v }; drawViews();
   });
+  // 浏览数另外读取，不耽误显示记录
+  let posts = null;
+  function drawViews() {
+    const v = posts && posts.bot === bot.id ? posts : null; $('viewNote').hidden = !v; if (!v) return;
+    $('viewNote').textContent = v.poster ? $t('👁 是频道帖子的浏览数，包含转发出去的浏览。这是 Telegram 的近似值，不等于人数。') : $t('主管理员登录「发帖账号」后，这里会更新频道帖子的浏览数。');
+    for (const [id, list] of Object.entries(v.posts)) {
+      const card = $('log' + id); if (!card) continue; card.querySelectorAll('.eye').forEach((x) => x.remove());
+      card.querySelector('.what').after(...list.map((x) => el('div', { className: 'row eye', style: 'gap:2px 14px' }, el('b', { textContent: '👁 ' + (x.views ?? '—') }), ...(x.forwards ? [el('span', { className: 'small muted', textContent: $t('转发 {0} 次', x.forwards) })] : []), el('a', { className: 'small', href: x.link, target: '_blank', rel: 'noopener', textContent: $t('打开「{0}」的帖子', x.title) }))));
+    }
+  }
   const stopLog = guard(async (r) => { if (r.status === 'sending' && !await ask($t('停止这次发送？'), $t('已经发出的无法撤回，还没发的不会再收到。'), $t('停止发送'), true)) return; try { await b('sends/' + r.id + '/stop', 'POST'); toast($t('已停止')); } finally { await loadLogs(); } });
   const GROUPS = { sent: $t('送达'), blocked: $t('拉黑或移除'), failed: $t('失败') };
   const openWho = guard(async (r, tab) => { who = { r, list: await b('sends/' + r.id + '/results'), tab, page: 1 }; $('whoQ').value = ''; $('whoSub').textContent = $t('{0}，{1}，{2}', bot.name, when(r.created_at), origin(r)); drawWho(); $('who').showModal(); $('whoClose').focus(); });
