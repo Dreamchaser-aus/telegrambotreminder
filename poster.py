@@ -13,6 +13,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
+from telethon.tl.functions.messages import GetEmojiStickersRequest
 from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji
 
 import config
@@ -307,6 +308,12 @@ class Poster:
             except Exception as e:      # 断线、超时：可能其实已经发出
                 raise PosterUnsure(type(e).__name__)
             return m.id, not marks or any(isinstance(e, MessageEntityCustomEmoji) for e in m.entities or ())
+
+    async def emoji_packs(self) -> List[dict]:
+        """这个账号加入过的 Premium emoji 包。"""
+        async with self._use() as client:
+            found = await client(GetEmojiStickersRequest(hash=0))
+            return [{"name": s.short_name, "title": s.title, "count": s.count} for s in getattr(found, "sets", ())]
 
     async def views(self, chat_id: int, ids: Iterable[int]) -> List[Tuple[int, Optional[int], Optional[int]]]:
         """返回 [(帖子编号, 浏览数, 转发数)]。只读取，不会增加浏览数。"""

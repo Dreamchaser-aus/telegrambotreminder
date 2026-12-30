@@ -714,6 +714,17 @@ async def api_add_emoji(payload: dict, r: BotRunner = Depends(need_bot)):
     return {"ok": True, "title": found["title"]}
 
 
+@app.get("/api/b/{bot_id}/emoji/account")
+async def api_account_emoji(_: BotRunner = Depends(need_bot)):
+    """发帖账号加入过的 emoji 包，让用户挑选要放进后台的。"""
+    if not poster.ready:
+        return {"ready": False, "packs": []}
+    try:
+        return {"ready": True, "packs": await poster.emoji_packs()}
+    except PosterError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.delete("/api/b/{bot_id}/emoji/{name}")
 def api_delete_emoji(name: str, r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
