@@ -68,6 +68,7 @@
     .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
+    .boldBtn{ margin-left:14px; font-weight:600; } .boldBtn[aria-pressed=true]{ padding:0 10px; background:var(--ink); color:#fff; } .ceBox b,.bubble b,.body b{ font-weight:700; }
     .ceBox a,.bubble a{ color:#1A73C7; text-decoration:underline; } .ceBox{ position:relative; width:100%; max-height:340px; overflow-y:auto; padding:9px 12px; border:1px solid var(--field); border-radius:10px; background:rgb(255 255 255/.8); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; cursor:text; } .ceBox:focus{ outline:3px solid var(--focus); outline-offset:0; } .ceBox.blank::before{ content:attr(data-hint); position:absolute; color:var(--muted); pointer-events:none; }
     .cePanel{ margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--ground); } .packTabs{ display:flex; gap:4px; overflow-x:auto; padding:3px 3px 8px; } .packTabs button{ flex:none; width:44px; min-height:44px; padding:0; border-color:transparent; font-size:22px; } .packTabs button[aria-pressed=true]{ background:var(--soft); border-color:var(--act); } .packTabs img.ce.ce{ width:28px; height:28px; } .mineList{ max-height:220px; overflow-y:auto; } #emoMine:empty{ display:none; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
@@ -284,7 +285,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=15"></script>
+<script src="/static/i18n.js?v=16"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -551,8 +552,19 @@
   // ================= Premium emoji =================
   // 文案里写成 <ce:ID>；预览时换成图片，读不到图片就显示对应的普通 emoji
   let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
-  const LINK = /<a:((?:https?|tg):\/\/[^\s<>]+)>([^]+?)<\/a>/gi;
-  const shown = (s) => s.trim().replace(LINK, '$2').replace(CE, (_, id) => alts[id] || '🙂');
+  // 规则和 richtext.py 一样：<ce:ID>、<a:网址>文字</a>、<b>文字</b>，没有成对的当成普通文字
+  const TOKEN = new RegExp(CE.source + '|<a:((?:https?|tg):\\/\\/[^\\s<>]+)>|<(b)>|<\\/(a|b)>', 'gi');
+  function parseText(src) {
+    const stack = [{ kind: '', kids: [] }], top = () => stack[stack.length - 1], spill = () => { const x = stack.pop(); top().kids.push(x.raw, ...x.kids); }; let last = 0;
+    for (const m of src.matchAll(TOKEN)) {
+      top().kids.push(src.slice(last, m.index)); last = m.index + m[0].length; const [raw, ce, url, bold, close] = m, kind = url ? 'a' : bold ? 'b' : (close || '').toLowerCase(), open = stack.some((x) => x.kind === kind);
+      if (ce) top().kids.push({ kind: 'ce', id: ce }); else if (close && open) { while (top().kind !== kind) spill(); const x = stack.pop(); top().kids.push(x); }
+      else if (close || open) top().kids.push(raw); else stack.push({ kind, url, kids: [], raw });
+    }
+    top().kids.push(src.slice(last)); while (stack.length > 1) spill(); return stack[0].kids.filter((x) => x !== '');
+  }
+  const flat = (kids) => kids.map((x) => typeof x === 'string' ? x : x.kind === 'ce' ? alts[x.id] || '🙂' : flat(x.kids)).join('');
+  const shown = (s) => flat(parseText(s.trim()));
   const ceUrl = (id, what) => '/api/b/' + bot.id + '/emoji/' + id + '/' + what;
   const ceImg = (id) => { const alt = alts[id] || '🙂'; return el('img', { className: 'ce', alt, src: ceUrl(id, 'image'), loading: 'lazy', onerror() { this.replaceWith(alt); } }); };
   // 预览里会动的 emoji：先放静态图，看得到时才载入动画，看不到就暂停
@@ -592,11 +604,10 @@
     pool = new Map(); for (const n of box.querySelectorAll('span.ce')) pool.set(n.dataset.id, [...(pool.get(n.dataset.id) || []), n]);
     try { box.replaceChildren(...make()); } finally { pool = null; } box.querySelectorAll('video').forEach((v) => v.play().catch(() => {}));
   }
-  // 文案拆成文字、emoji 和链接
+  // 文案变成画面上的文字、emoji、链接和粗体
   function textParts(text, emoji, link) {
-    const cut = (t, re, make, rest) => { const out = []; let last = 0; for (const m of t.matchAll(re)) { out.push(...rest(t.slice(last, m.index)), make(m)); last = m.index + m[0].length; } out.push(...rest(t.slice(last))); return out; };
-    const plain = (t) => cut(t, CE, (m) => emoji(m[1]), (x) => x ? [x] : []);
-    return cut(text, LINK, (m) => link(m[1], plain(m[2])), plain);
+    const make = (kids) => kids.map((x) => typeof x === 'string' ? x : x.kind === 'ce' ? emoji(x.id) : x.kind === 'b' ? el('b', {}, ...make(x.kids)) : link(x.url, make(x.kids)));
+    return make(parseText(text));
   }
   const rich = (node, text) => redraw(node, () => textParts(text, ceLive, (url, kids) => el('a', { href: url, target: '_blank', rel: 'noopener', title: url }, ...kids)));
   async function loadEmoji() { packs = await b('emoji'); alts = Object.fromEntries(packs.flatMap((p) => p.items)); }
@@ -646,11 +657,12 @@
   const BROKEN = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text x="12" y="19" font-size="18" text-anchor="middle">🙂</text></svg>');
   const ceNode = (id) => { const n = el('img', { className: 'ce', alt: alts[id] || '🙂', src: ceUrl(id, 'image'), draggable: false }); n.dataset.id = id; return n; };
   const ceParts = (text) => textParts(text, ceNode, (url, kids) => el('a', { href: url }, ...kids));
-  function ceSource(root) {
+  function ceSource(root, bold) {
     let out = '';
     (function walk(n) { for (const k of n.childNodes) {
       if (k.nodeType === 3) out += k.data.replaceAll('\u00a0', ' '); else if (k.nodeName === 'BR') out += '\n'; else if (k.nodeName === 'IMG') out += k.dataset.id ? '<ce:' + k.dataset.id + '>' : k.alt;
-      else if (k.nodeName === 'A') { const t = ceSource(k), url = k.getAttribute('href'); out += t.trim() && url ? '<a:' + url + '>' + t + '</a>' : t; }
+      else if (k.nodeName === 'A') { const t = ceSource(k, bold), url = k.getAttribute('href'); out += t.trim() && url ? '<a:' + url + '>' + t + '</a>' : t; }
+      else if (/^(B|STRONG)$/.test(k.nodeName)) { const t = ceSource(k, true); out += t.trim() && !bold ? '<b>' + t + '</b>' : t; }
       else { if (/^(DIV|P)$/.test(k.nodeName) && out && !out.endsWith('\n')) out += '\n'; walk(k); }
     } })(root); return out;
   }
@@ -667,13 +679,15 @@
     document.addEventListener('selectionchange', function f() { if (!box.isConnected) { if (box.used) document.removeEventListener('selectionchange', f); return; } box.used = true; saved(); });
     const back = () => { box.focus({ preventScroll: true }); const s = getSelection(); if (range && box.contains(range.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(range); } else { s.selectAllChildren(box); s.collapseToEnd(); } };
     // 手动输入的 <ce:ID> 也换成图
-    const swap = () => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, m = [...n.data.matchAll(LINK)][0] || [...n.data.matchAll(CE)][0]; if (m) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); run('insertHTML', htmlOf(ceParts(m[0]))); return; } } };
-    const sync = () => { NATIVE.set.call(area, ceSource(box).replace(/\n$/, '')); blank(); area.dispatchEvent(new Event('input')); };     // 最后一个换行是浏览器用来撑开空行的
+    const swap = () => { const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, m = /<a:(?:https?|tg):\/\/[^\s<>]+>[^]+?<\/a>|<b>[^]+?<\/b>/i.exec(n.data) || [...n.data.matchAll(CE)][0]; if (m) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); run('insertHTML', htmlOf(ceParts(m[0]))); if (/^<b>/i.test(m[0]) && document.queryCommandState('bold')) run('bold'); return; } } };
+    const sync = () => { NATIVE.set.call(area, ceSource(box).replaceAll('</b><b>', '').replace(/\n$/, '')); blank(); area.dispatchEvent(new Event('input')); };     // 最后一个换行是浏览器用来撑开空行的
     box.addEventListener('compositionstart', () => { typing = true; }); box.addEventListener('compositionend', () => { typing = false; swap(); sync(); });
     box.addEventListener('input', () => { if (!typing) swap(); sync(); });
-    box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertParagraph') { e.preventDefault(); run('insertLineBreak'); } else if (e.inputType.startsWith('format')) e.preventDefault(); });
+    box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertParagraph') { e.preventDefault(); run('insertLineBreak'); } else if (e.inputType.startsWith('format') && e.inputType !== 'formatBold') e.preventDefault(); });
     box.addEventListener('paste', (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'); if (t) run('insertHTML', htmlOf(ceParts(t)).replaceAll('\n', '<br>')); });
-    for (const k of ['copy', 'cut']) box.addEventListener(k, (e) => { const s = getSelection(); if (s.isCollapsed) return; e.preventDefault(); e.clipboardData.setData('text/plain', ceSource(s.getRangeAt(0).cloneContents())); if (k === 'cut') run('delete'); });
+    // 只选了链接或粗体里面的字时，外层的格式也要一起复制
+    const copied = (r) => { let x = el('div', {}, r.cloneContents()), n = r.commonAncestorContainer; for (; n && n !== box; n = n.parentNode) if (/^(A|B|STRONG)$/.test(n.nodeName)) { const w = n.cloneNode(false); w.append(...x.childNodes); x = el('div', {}, w); } return ceSource(x); };
+    for (const k of ['copy', 'cut']) box.addEventListener(k, (e) => { const s = getSelection(); if (s.isCollapsed) return; e.preventDefault(); e.clipboardData.setData('text/plain', copied(s.getRangeAt(0))); if (k === 'cut') run('delete'); });
     box.addEventListener('drop', (e) => e.preventDefault());
     box.addEventListener('error', (e) => { if (e.target.nodeName === 'IMG' && e.target.src !== BROKEN) e.target.src = BROKEN; }, true);     // 读不到图也要保留 ID
     const insert = (id) => { back(); run('insertHTML', htmlOf([ceNode(id)])); saved(); };
@@ -681,7 +695,11 @@
     panel.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });      // 不要抢走光标
     btn.onclick = guard(async () => { const on = panel.hidden; if (on) { await loadEmoji(); panels.add(drawPanel); drawPanel(); } else panels.delete(drawPanel); panel.hidden = !on; btn.setAttribute('aria-expanded', on); });
     // 文字链接：先选文字再加网址，或者直接填两格
-    const lkBtn = el('button', { type: 'button', className: 'plain emoBtn', textContent: $t('文字链接') }), lk = el('div', { className: 'cePanel stack', hidden: true }); btn.after(lkBtn); panel.after(lk); lkBtn.style.marginLeft = '14px'; lkBtn.setAttribute('aria-expanded', 'false');
+    const lkBtn = el('button', { type: 'button', className: 'plain emoBtn', textContent: $t('文字链接') }), lk = el('div', { className: 'cePanel stack', hidden: true }), bold = el('button', { type: 'button', className: 'plain emoBtn boldBtn', textContent: $t('粗体'), title: 'Ctrl+B' }); btn.after(lkBtn); panel.after(lk); lkBtn.style.marginLeft = '14px'; lkBtn.setAttribute('aria-expanded', 'false');
+    // 粗体：先选文字再按；没选文字时，接下来打的字会是粗体
+    lkBtn.after(bold); bold.setAttribute('aria-pressed', 'false'); bold.addEventListener('mousedown', (e) => e.preventDefault());
+    const showBold = () => bold.setAttribute('aria-pressed', document.activeElement === box && document.queryCommandState('bold'));
+    bold.onclick = () => { back(); run('bold'); saved(); showBold(); }; for (const x of ['keyup', 'mouseup', 'focus', 'blur', 'input']) box.addEventListener(x, () => setTimeout(showBold));
     const closeLink = () => { lk.hidden = true; lk.replaceChildren(); lkBtn.setAttribute('aria-expanded', 'false'); };
     lkBtn.addEventListener('mousedown', (e) => e.preventDefault());
     lkBtn.onclick = () => {

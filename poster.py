@@ -14,12 +14,13 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest, GetEmojiStickersRequest
-from telethon.tl.types import Channel, DocumentAttributeCustomEmoji, InputMediaUploadedPhoto, MessageEntityCustomEmoji, MessageEntityTextUrl
+from telethon.tl.types import Channel, DocumentAttributeCustomEmoji, InputMediaUploadedPhoto, MessageEntityBold, MessageEntityCustomEmoji, MessageEntityTextUrl
 
 import config
 import security
 from db import SessionLocal
 from models import Meta
+from richtext import parse
 
 logging.getLogger("telethon").setLevel(logging.WARNING)
 logger = logging.getLogger("poster")
@@ -63,31 +64,27 @@ def why(e: Exception) -> str:
     return f"Telegram 没有接受（{type(e).__name__}）"
 
 
-def to_entities(src: str, alts: dict, emoji, link) -> Tuple[str, list]:
-    """把 <ce:ID> 换成普通 emoji、文字链接换成文字，并标出位置。Telegram 按 UTF-16 计算位置。"""
+def to_entities(src: str, alts: dict) -> Tuple[str, list]:
+    """换成看得见的文字，并标出 emoji、链接和粗体的位置。Telegram 按 UTF-16 计算位置。"""
     size = lambda s: len(s.encode("utf-16-le")) // 2
-    src, out, marks = (src or "").strip(), [], []
+    out, marks = [], []
 
-    def add(part: str, at: int) -> int:
-        last = 0
-        for m in emoji.finditer(part):
-            before, alt = part[last:m.start()], alts.get(m.group(1), "🙂")
-            at += size(before)
-            marks.append(MessageEntityCustomEmoji(at, size(alt), int(m.group(1))))
-            at += size(alt)
-            out.extend([before, alt])
-            last = m.end()
-        out.append(part[last:])
-        return at + size(part[last:])
+    def add(nodes: list, at: int) -> int:
+        for x in nodes:
+            start, here = at, len(marks)
+            if len(x) > 2:
+                at = add(x[2], at)
+                if at > start:
+                    marks.insert(here, MessageEntityBold(start, at - start) if x[0] == "b" else MessageEntityTextUrl(start, at - start, x[1]))
+                continue
+            text = alts.get(x[1], "🙂") if x[0] == "ce" else x[1]
+            at += size(text)
+            out.append(text)
+            if x[0] == "ce":
+                marks.append(MessageEntityCustomEmoji(start, at - start, int(x[1])))
+        return at
 
-    at, last = 0, 0
-    for m in link.finditer(src):
-        start = add(src[last:m.start()], at)
-        here = len(marks)
-        at = add(m.group(2), start)
-        marks.insert(here, MessageEntityTextUrl(start, at - start, m.group(1)))
-        last = m.end()
-    add(src[last:], at)
+    add(parse((src or "").strip()), 0)
     return "".join(out), marks
 
 
