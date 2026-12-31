@@ -8,6 +8,7 @@ import math
 import os
 import re
 import secrets
+import time
 import uuid
 import zlib
 from contextlib import asynccontextmanager
@@ -912,6 +913,23 @@ async def api_profile(r: BotRunner = Depends(need_bot)):
         logger.warning("读取 bot 资料失败: %s", type(e).__name__)
         raise HTTPException(502, "读不到 Telegram 上的资料，请重试")
     return {"name": name.name, "description": long.description, "about": short.short_description}
+
+
+@app.get("/api/b/{bot_id}/profile/picture")
+async def api_profile_picture(fresh: bool = False, r: BotRunner = Depends(need_bot)):
+    """BotFather 设置的简介图片，由发帖账号读取。204 = 没有设置。五分钟内用上次的结果。"""
+    need_running(r)
+    if not poster.ready:
+        raise HTTPException(409, "主管理员登录「发帖账号」后，这里会显示 BotFather 设置的图片")
+    if fresh or time.time() - r.picture[0] > 300:
+        try:
+            r.picture = (time.time(), await poster.bot_picture(r.bot.username))
+        except PosterError as e:
+            raise HTTPException(502, str(e))
+    found = r.picture[1]
+    if not found:
+        return Response(status_code=204)
+    return Response(found[0], media_type=found[1], headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.patch("/api/b/{bot_id}/profile")
