@@ -12,3 +12,4 @@ itsdangerous==2.2.0
 cryptography==43.0.3
 telethon==1.46.0
 cryptg==0.5.0.post0
+pillow==11.1.0

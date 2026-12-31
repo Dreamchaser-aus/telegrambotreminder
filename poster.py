@@ -4,6 +4,7 @@
 只在需要时连线，闲置一分钟就断开。同一份登录资料同时从两台机器连线会被 Telegram 作废，
 而部署新版时新旧程序会短暂并存，所以不能一直连着。"""
 import asyncio
+import io
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+from PIL import Image, ImageOps
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest, GetEmojiStickersRequest
@@ -54,6 +56,7 @@ def why(e: Exception) -> str:
         (errors.PhoneCodeExpiredError, "验证码已过期，请重新开始"),
         (errors.PasswordHashInvalidError, "两步验证密码不正确"),
         (errors.ApiIdInvalidError, "API_ID 或 API_HASH 不正确，请重新填写"),
+        ((errors.PhotoExtInvalidError, errors.PhotoInvalidError, errors.PhotoInvalidDimensionsError, errors.ImageProcessFailedError), "Telegram 不接受这张图片，请重新上传 JPG 或 PNG"),
         ((errors.UnauthorizedError, errors.AuthKeyError), DEAD),
     ):
         if isinstance(e, kind):
@@ -89,6 +92,28 @@ def to_entities(src: str, alts: dict, emoji, link) -> Tuple[str, list]:
         last = m.end()
     add(src[last:], at)
     return "".join(out), marks
+
+
+BAD_PHOTO = (errors.PhotoExtInvalidError, errors.PhotoInvalidError, errors.PhotoInvalidDimensionsError, errors.PhotoSaveFileInvalidError, errors.ImageProcessFailedError)
+
+
+def read_photo(path: str, redo: bool = False) -> Tuple[bytes, str]:
+    """返回 (图片内容, 文件名)。账号发图片只能用 JPG 或 PNG，而且文件名要对应；看内容判断，不看原本的扩展名。
+    其他格式（例如 WEBP）转成 JPG。redo：Telegram 不接受原图时，缩小并重新存成 JPG。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    if not redo:
+        for head, name in ((b"\xff\xd8\xff", "photo.jpg"), (b"\x89PNG\r\n", "photo.png")):
+            if data.startswith(head):
+                return data, name
+    with Image.open(io.BytesIO(data)) as img:
+        img = ImageOps.exif_transpose(img).convert("RGBA")
+        img.thumbnail((2560, 2560))
+        flat = Image.new("RGB", img.size, "white")      # JPG 没有透明，垫白底
+        flat.paste(img, mask=img.getchannel("A"))
+    out = io.BytesIO()
+    flat.save(out, "JPEG", quality=92)
+    return out.getvalue(), "photo.jpg"
 
 
 class Poster:
@@ -348,21 +373,42 @@ class Poster:
                 logger.warning("读取 emoji 资料失败: %r", e)
                 real = {}
             text, marks = build(real)
-            # 图片先单独上传：这一步失败时帖子肯定还没发出去。webp 也要当成照片，不能变成文件
-            media = InputMediaUploadedPhoto(await asyncio.wait_for(client.upload_file(path), 180)) if path and os.path.exists(path) else None
-            try:
-                if media:
-                    m = await asyncio.wait_for(client.send_file(ch, media, caption=text, parse_mode=None, formatting_entities=marks), 90)
-                else:
-                    m = await asyncio.wait_for(client.send_message(ch, text, parse_mode=None, formatting_entities=marks), 90)
-            except errors.ServerError as e:
-                raise PosterUnsure(type(e).__name__)
-            except errors.RPCError:
-                raise                   # Telegram 明确拒绝
-            except Exception as e:      # 断线、超时：可能其实已经发出
-                raise PosterUnsure(type(e).__name__)
+            if not path or not os.path.exists(path):
+                m = await self._final(client.send_message(ch, text, parse_mode=None, formatting_entities=marks))
+            else:
+                for redo in (False, True):
+                    media = await self._upload(client, path, redo)
+                    try:
+                        m = await self._final(client.send_file(ch, media, caption=text, parse_mode=None, formatting_entities=marks))
+                        break
+                    except BAD_PHOTO as e:      # 明确拒绝了这张图，帖子没有发出去，可以换一种格式再发
+                        if redo:
+                            raise
+                        logger.warning("Telegram 不接受原图，转成 JPG 再试: %r", e)
             has = lambda found: any(isinstance(e, MessageEntityCustomEmoji) for e in found or ())
             return m.id, not has(marks) or has(m.entities)
+
+    @staticmethod
+    async def _upload(client, path: str, redo: bool) -> InputMediaUploadedPhoto:
+        """图片先单独上传：这一步失败时帖子肯定还没发出去。"""
+        try:
+            data, name = await asyncio.to_thread(read_photo, path, redo)
+        except Exception as e:
+            logger.warning("读不到图片: %r", e)
+            raise PosterError("图片读不到，请重新上传 JPG 或 PNG")
+        return InputMediaUploadedPhoto(await asyncio.wait_for(client.upload_file(data, file_name=name), 180))
+
+    @staticmethod
+    async def _final(sending):
+        """真正发出的那一步。分清「Telegram 明确拒绝」和「可能已经发出」。"""
+        try:
+            return await asyncio.wait_for(sending, 90)
+        except errors.ServerError as e:
+            raise PosterUnsure(type(e).__name__)
+        except errors.RPCError:
+            raise                   # Telegram 明确拒绝
+        except Exception as e:      # 断线、超时
+            raise PosterUnsure(type(e).__name__)
 
     async def has_emoji(self, chat_id: int, mid: int) -> bool:
         """重新读取帖子，看 Premium emoji 还在不在。"""
