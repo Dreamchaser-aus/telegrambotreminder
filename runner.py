@@ -76,6 +76,7 @@ class BotRunner:
         self._photo_ids = {}                # 自动回复的图片只上传一次
         self._own_posts = set()             # 自己发到频道的帖子，不再当成新帖转发
         self._posting = set()               # 发帖账号正在发帖的频道
+        self.picture = (0.0, None)          # (读取时间, 简介图片)
         self._views_at = 0.0                # 上次读取浏览数的时间
         self.checking = {"running": False, "chat": "", "total": 0, "done": 0, "inside": 0, "waiting": 0, "error": ""}
         self.quiet_fail = set()             # 想删「xx 加入了群组」但没有权限的群组

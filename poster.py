@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest, GetEmojiStickersRequest
+from telethon.tl.functions.users import GetFullUserRequest
 from telethon.tl.types import Channel, DocumentAttributeCustomEmoji, InputMediaUploadedPhoto, MessageEntityBold, MessageEntityCustomEmoji, MessageEntityTextUrl
 
 import config
@@ -412,6 +413,17 @@ class Poster:
         async with self._use() as client:
             m = await client.get_messages(await self._find(client, chat_id), ids=mid)
             return any(isinstance(e, MessageEntityCustomEmoji) for e in (m and m.entities) or ())
+
+    async def bot_picture(self, username: str) -> Optional[Tuple[bytes, str]]:
+        """bot 的简介图片（在 BotFather 设置的），可能是 MP4 动画。返回 (内容, 类型)，没有设置时返回 None。bot 自己读不到。"""
+        async with self._use() as client:
+            info = (await client(GetFullUserRequest("@" + username))).full_user.bot_info
+            moving = getattr(info, "description_document", None)
+            found = moving or getattr(info, "description_photo", None)
+            if not found or getattr(moving, "size", 0) > 15 * 1024 * 1024:
+                return None
+            data = await asyncio.wait_for(client.download_media(found, file=bytes), 60)
+            return (data, "video/mp4" if moving else "image/jpeg") if data else None
 
     async def emoji_packs(self) -> List[dict]:
         """这个账号加入过的 Premium emoji 包。"""

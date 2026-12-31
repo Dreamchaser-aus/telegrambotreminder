@@ -65,6 +65,7 @@
     '文字链接': 'Text link', '请填写显示的文字': 'Enter the text to show', '网址不正确，例如 https://example.com': 'That link isn’t valid. Example: https://example.com', '更新链接': 'Update link', '加入链接': 'Add link', '移除链接': 'Remove link', '给「{0}」加链接': 'Link “{0}”', '显示的文字': 'Text to show', '网址': 'Link',
     'bot 加上按钮后，Telegram 把频道里的 Premium emoji 换成了普通 emoji。可以改用文字链接，不加按钮': 'After the bot added buttons, Telegram replaced the Premium emoji in the channel with regular ones. Use text links instead of buttons.', '有频道是由 bot 发帖，所以显示普通 emoji。请到「频道群组」页，打开这个频道的「用 Premium 账号发帖」': 'The bot posted in a channel, so it shows regular emoji. On the “Channels” page, turn on “Post with the Premium account” for that channel.', '已由 Premium 账号发到频道': 'Posted in the channel by the Premium account', '{0} 会由 bot 发帖，Premium emoji 会变成普通 emoji。要用 Premium 账号发，请先到「频道群组」页打开「用 Premium 账号发帖」。': 'The bot will post in {0}, so Premium emoji become regular ones. To post with the Premium account, turn on “Post with the Premium account” on the “Channels” page first.',
     '粗体': 'Bold',
+    '重新读取图片': 'Reload picture', '正在读取图片…': 'Loading the picture…', '读不到图片，请重试': 'Couldn’t load the picture. Try again.', '还没有设置简介图片': 'No description picture set yet', 'BotFather 设置的简介图片': 'Description picture set in BotFather', '主管理员登录「发帖账号」后，这里会显示 BotFather 设置的图片': 'Once the main admin logs in under “Posting account”, the picture set in BotFather shows here',
   };
   const fill = (k, a) => k.replace(/\{(\d)\}/g, (_, i) => a[i]);
   const CJK = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;

@@ -64,7 +64,7 @@
     .kbd{ display:flex; flex-direction:column; gap:6px; } .kRow{ display:flex; gap:6px; } .kBtn{ flex:1; min-width:0; min-height:44px; padding:0 8px; border:1px solid var(--edge); border-radius:7px; font-size:15px; } .kBtn > span{ overflow:hidden; text-overflow:ellipsis; } .kBtn[aria-pressed=true]{ border-color:var(--act); box-shadow:0 0 0 1px var(--act); background:var(--soft); } .kBtn.over{ box-shadow:-4px 0 0 var(--act); } .kPlus{ flex:0 0 44px; padding:0; border-style:dashed; color:var(--muted); font-size:20px; font-weight:400; } .kPlus.over{ background:var(--soft); border-color:var(--act); } .kNew{ width:100%; border-style:dashed; font-weight:400; }
     .kEdit{ margin-top:12px; padding:14px; border-radius:8px; background:var(--ground); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; } .kEdit > .full{ grid-column:1/-1; } .kEdit .lab{ font-size:14px; margin-bottom:4px; } .kEdit .head{ flex-wrap:wrap; align-items:flex-end; gap:8px; } .kEdit .head > div:first-child{ flex:none; } .moves{ display:grid; grid-template-columns:repeat(4,44px); gap:6px; } .moves button{ padding:0; } .moves svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .seg{ margin:0; max-width:420px; background:var(--glass); border:1px solid var(--rim); border-radius:14px; box-shadow:0 0 0 1px var(--line); padding:4px; } .figs{ display:flex; flex-wrap:wrap; gap:16px 40px; } .whereRow{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid var(--line); } .whereRow > span:first-child{ min-width:0; overflow-wrap:anywhere; } td .rowActs{ display:inline-flex; flex-wrap:wrap; justify-content:flex-end; }
-    #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
+    #rpTabs{ max-width:640px; } .pfPic{ display:grid; place-items:center; aspect-ratio:16/9; padding:12px; background:#EBEDF1; color:var(--muted); font-size:14px; text-align:center; } .pfPic.has{ padding:0; } .pfPic img,.pfPic video{ display:block; width:100%; height:100%; max-height:none; object-fit:cover; } #pfFace .face{ width:56px; height:56px; font-size:26px; } .pfSteps{ margin:10px 0 16px; padding-left:22px; }
     .grp{ padding:8px 0; } .grp + .grp{ border-top:1px solid var(--line); }
     .emoBtn{ min-height:38px; padding:0 4px; color:var(--act); } img.ce.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; object-fit:contain; border-radius:0; background:none; } .msgBtns{ margin-top:10px; } .msgBtns .pvRow{ max-width:340px; }
     span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
@@ -204,8 +204,8 @@
           <div class="row"><button class="primary" id="pfSave">保存到 Telegram</button><button class="plain" id="pfReset">还原</button><span class="small muted" id="pfState" role="status"></span></div>
         </section>
         <section class="side"><div class="lab" style="margin:0">按 START 之前会看到</div>
-          <div class="chat"><div class="bubble" style="margin:0 auto;border-radius:12px"><div class="pfPic">简介图片在 BotFather 设置</div><div id="pfPv" style="overflow-wrap:anywhere"></div></div><div class="pvRow" style="margin:14px auto 0"><span class="primary_">START</span></div></div>
-          <div class="card pad"><h2>更换简介图片</h2><p class="muted">Telegram 不允许后台更换这张图片，只能到 BotFather 设置：</p><ol class="pfSteps"><li>发送 /mybots，选择这个 bot</li><li>按 Edit Bot，再按 Edit Description Picture</li><li>上传 640 × 360 的图片</li></ol><a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener">打开 BotFather</a></div></section>
+          <div class="chat"><div class="bubble" style="margin:0 auto;border-radius:12px"><div class="pfPic" id="pfPic" aria-live="polite">简介图片在 BotFather 设置</div><div id="pfPv" style="overflow-wrap:anywhere"></div></div><div class="pvRow" style="margin:14px auto 0"><span class="primary_">START</span></div></div>
+          <div class="card pad"><h2>更换简介图片</h2><p class="muted">Telegram 不允许后台更换这张图片，只能到 BotFather 设置：</p><ol class="pfSteps"><li>发送 /mybots，选择这个 bot</li><li>按 Edit Bot，再按 Edit Description Picture</li><li>上传 640 × 360 的图片</li></ol><a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener">打开 BotFather</a> <button class="plain" id="pfPicAgain" type="button">重新读取图片</button></div></section>
       </div>
       <div class="cols" id="rpCols">
         <section class="wide card pad stack" style="gap:18px">
@@ -285,7 +285,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=16"></script>
+<script src="/static/i18n.js?v=17"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -776,7 +776,7 @@
   function rpChanged(k) { const s = saved[k], d = drafts[k]; return !!s && !!d && (d.text.trim() !== s.text || d.image !== s.image || !!d.file || !sameRows(d.buttons, s.buttons)); }
   const loadReplies = guard(async () => { if (!KINDS.some(rpChanged)) { saved = await b('replies'); for (const k of KINDS) drafts[k] = fresh(k); } await loadEmoji(); drawReply(); });
   function drawReply() {
-    if (rpKind === 'profile') { drawTabs(); loadProfile(); return; }
+    if (rpKind === 'profile') { drawTabs(); loadProfile(); loadPicture(); return; }
     const d = drafts[rpKind]; $('rpText').value = d.text; $('rpErr').hidden = true; $('rpNote').textContent = RP[rpKind][1];
     rpKeys.set(d.buttons);
     drawReplyState();
@@ -814,6 +814,17 @@
     if (pfChanged() || pfBusy) { fillProfile(); return; }
     const turn_ = ++pfTurn; pf = null; resetProfile(); drawProfile();
     try { const r = await b('profile'); if (turn_ !== pfTurn) return; pf = r; resetProfile(); fillProfile(); } catch (e) { if (e !== STALE && turn_ === pfTurn) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; $('pfState').textContent = ''; } }
+  }
+  // BotFather 设置的简介图片：由发帖账号读取
+  let pic = { bot: 0, url: '' }, picTurn = 0;
+  async function loadPicture(fresh) {
+    const box = $('pfPic'), turn_ = ++picTurn, id = bot.id, say = (t) => { box.className = 'pfPic'; box.textContent = t; }; if (pic.bot === id && pic.url && !fresh) return;
+    if (pic.url) URL.revokeObjectURL(pic.url); pic = { bot: id, url: '' }; say($t('正在读取图片…')); $('pfPicAgain').disabled = true;
+    try {
+      const r = await fetch('/api/b/' + id + '/profile/picture' + (fresh ? '?fresh=1' : '')), ok = r.status === 200, v = ok ? await r.blob() : null, d = r.ok ? null : await r.json().catch(() => ({})); if (turn_ !== picTurn) return;
+      if (!r.ok) say(tr(d.detail || '') || $t('读不到图片，请重试')); else if (!ok) say($t('还没有设置简介图片'));
+      else { pic.url = URL.createObjectURL(v); const film = v.type.startsWith('video'), n = film ? el('video', { src: pic.url, muted: true, loop: true, playsInline: true, autoplay: !CALM }) : el('img', { src: pic.url, alt: $t('BotFather 设置的简介图片') }); if (film) n.setAttribute('aria-label', $t('BotFather 设置的简介图片')); box.className = 'pfPic has'; box.replaceChildren(n); }
+    } catch (e) { if (turn_ === picTurn) say($t('读不到图片，请重试')); } finally { if (turn_ === picTurn) $('pfPicAgain').disabled = false; }
   }
   function fillProfile() { for (const k in PF) $(PF[k][0]).value = pfd[k]; drawProfile(); }
   function drawProfile() {
@@ -1122,6 +1133,7 @@
   $('draft').oninput = drawForm; $('saveBtn').onclick = saveMessage; $('cancelBtn').onclick = resetForm; $('clearImage').onclick = () => { setImage(null); drawForm(); };
   $('image').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } setImage(f); drawForm(); };
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
+  $('pfPicAgain').onclick = () => loadPicture(true);
   $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; for (const k in PF) $(PF[k][0]).oninput = (e) => { pfd[k] = e.target.value; drawProfile(); }; $('pfFile').onchange = pickPhoto; $('pfSave').onclick = saveProfile; $('pfReset').onclick = () => { resetProfile(); fillProfile(); }; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
   $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
   emojiBox($('rpText'), $('rpEmo')); emojiBox($('draft'), $('draftEmo')); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
