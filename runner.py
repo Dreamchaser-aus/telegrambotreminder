@@ -18,7 +18,7 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHan
 
 import config
 from db import SessionLocal
-from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
+from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, MessageSticker, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
 from poster import PosterError, PosterUnsure, poster, to_entities
 from security import decrypt
 
@@ -658,28 +658,56 @@ class BotRunner:
         with SessionLocal() as db:
             row = db.get(MessageButtons, msg.id)
             rows = json.loads(row.buttons) if row else []
-        return {"text": msg.text.replace("\r\n", "\n"), "image": msg.image, "rows": rows, "alts": self.alts(), "username": self.bot.username}
+            row = db.get(MessageSticker, msg.id)
+            sticker = json.loads(row.data) if row else None
+        return {"sticker": sticker, "text": msg.text.replace("\r\n", "\n"), "image": msg.image, "rows": rows, "alts": self.alts(), "username": self.bot.username}
 
     def sender(self, c: dict) -> Callable[[int], Awaitable]:
         via = c.get("via")
 
-        async def send(uid: int):
-            if via and c.get("post"):       # 频道已经发好：转发那一帖
-                m = await self.bot.forward_message(uid, via, c["post"])
-            else:
+        sticker, main = c.get("sticker"), bool(c["text"] or c["image"])
+        parts = ["main"] if not sticker else ["sticker"] if not main else ["main", "sticker"] if sticker.get("place") == "after" else ["sticker", "main"]
+        sent = {}       # 被限流后会重试，已经发出的那一条不能再发
+
+        async def one(uid: int, part: str) -> Optional[int]:
+            if part == "main":
                 mid = await self.post_as_account(uid, c) if self.uses_account(uid) else None
                 if mid is None:                     # 频道本身；频道发不出去时，其他人也走这里直接发送
                     m = await self.deliver(uid, c)
                     mid = m.message_id
                     if m.chat.type == "channel":
                         self.note_post(c.get("sid"), uid, mid)
+                return mid
+            try:
+                return await self.send_sticker(uid, c, not main)
+            except (RetryAfter, Forbidden, ChatMigrated):
+                raise
+            except TelegramError as e:
+                if not main:
+                    raise
+                logger.warning("bot %s 给 %s 发贴纸失败: %s", self.id, uid, e)
+                c["no_sticker"] = explain(e)        # 贴纸发不出去，不影响帖子
+                return None
+
+        async def send(uid: int):
+            if via and c.get("post"):       # 频道已经发好：转发过去，贴纸和帖子一起
+                if len(c["posts"]) > 1:
+                    ids = [m.message_id for m in await self.bot.forward_messages(uid, via, c["posts"])]
+                    if not ids:         # 这个方法找不到原帖时不会报错，只会少转发几条
+                        raise BadRequest("Message to forward not found")
+                else:
+                    ids = [(await self.bot.forward_message(uid, via, c["post"])).message_id]
+            else:
+                done = sent.setdefault(uid, {})
+                for part in parts:
+                    if part not in done:
+                        done[part] = await one(uid, part)
+                ids = [done[p] for p in parts if done[p]]
+                del sent[uid]
                 if uid == via:
-                    c["post"] = mid
-                if uid < 0:
-                    self._own_posts.add((uid, mid))
-                return
+                    c["post"], c["posts"] = done.get("main") or ids[0], ids
             if uid < 0:
-                self._own_posts.add((uid, m.message_id))
+                self._own_posts.update((uid, i) for i in ids)
         return send
 
     @staticmethod
@@ -689,6 +717,8 @@ class BotRunner:
             return "没能先发到频道，其他对象已改为直接发送，不会累计频道浏览数"
         if c.get("fallback"):
             return f"账号没能发到频道（{c['fallback']}），已改由 bot 发送，Premium emoji 会显示成普通 emoji"
+        if c.get("no_sticker"):
+            return f"贴纸没能发送（{c['no_sticker']}），帖子已照常发送。Premium 贴纸最好由发帖账号先发到频道，再转发"
         if c.get("no_buttons"):
             return "按钮没能加到频道帖子上，请在 Telegram 给 bot 开启「编辑消息」权限"
         if c.get("account_lost"):
@@ -705,7 +735,7 @@ class BotRunner:
         people = self.audience(to_users, targets)
         problem = "bot 没有在运行" if not self.app else "没有可发送的消息" if not msg and not once else "没有发送对象" if not people else ""
         text = once["text"] if once else msg.text if msg else ""
-        snippet = plain_text(text, self.alts())[:200] or ("（图片、视频或其他内容）" if once else "")
+        snippet = plain_text(text, self.alts())[:200] or ("（图片、视频或其他内容）" if once and once["image"] or msg and msg.image else "（贴纸）" if once or msg else "")
         sid = self.create(kind=kind, actor=actor, snippet=snippet, status="skipped" if problem else "pending", note=problem)
         if not problem:
             c = {**once, "alts": self.alts(), "username": self.bot.username} if once else self.content(msg)
@@ -751,13 +781,13 @@ class BotRunner:
         with SessionLocal() as db:
             return db.get(Meta, self.account_key(chat_id)) is not None
 
-    async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
-        """用 Premium 账号发到频道，返回帖子编号；确定没发出去时返回 None，改由 bot 发送。"""
-        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN, LINK_PATTERN)
+    async def _by_account(self, chat_id: int, c: dict, run: Callable[[], Awaitable]):
+        """用发帖账号做一件事，返回 (帖子编号, 附带结果)；确定没发出去时返回 None，改由 bot 发送。"""
         self._posting.add(chat_id)
         try:
-            mid, kept = await poster.post(chat_id, text, marks, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)
-            self._claim(chat_id, mid)
+            found = await run()
+            self._claim(chat_id, found[0])
+            return found
         except PosterError as e:
             logger.warning("bot %s 改由 bot 发到 %s: %s", self.id, chat_id, e)
             c["fallback"] = str(e)
@@ -766,12 +796,44 @@ class BotRunner:
             raise TelegramError(f"账号发帖中断，可能其实已发出，请到频道确认（{e}）")
         finally:
             self._posting.discard(chat_id)
+
+    async def _finish_post(self, chat_id: int, mid: int, c: dict):
         self.note_post(c.get("sid"), chat_id, mid)
-        if not kept:
-            c["account_lost"] = True
         if c["rows"] and not await self._add_buttons(chat_id, mid, c):
             c["no_buttons"] = True
-        return mid
+
+    async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
+        """用 Premium 账号把文案和图片发到频道。"""
+        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN, LINK_PATTERN)
+        found = await self._by_account(chat_id, c, lambda: poster.post(chat_id, text, marks, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None))
+        if not found:
+            return None
+        if not found[1]:
+            c["account_lost"] = True
+        await self._finish_post(chat_id, found[0], c)
+        return found[0]
+
+    async def send_sticker(self, uid: int, c: dict, alone: bool) -> int:
+        """贴纸是单独一条。alone：没有帖子，按钮和浏览数都算在贴纸上。"""
+        st = c["sticker"]
+        if self.uses_account(uid):
+            async def run():
+                return await poster.post_sticker(uid, st["set"], st["uid"]), True
+            found = await self._by_account(uid, c, run)
+            if found:
+                if alone:
+                    await self._finish_post(uid, found[0], c)
+                return found[0]
+        rows = c["rows"] if alone else []
+        try:
+            m = await self.bot.send_sticker(uid, st["file"], reply_markup=keyboard(rows, False, c.get("username", "")))
+        except BadRequest as e:
+            if not rows or not FANCY.search(e.message):
+                raise
+            m = await self.bot.send_sticker(uid, st["file"], reply_markup=keyboard(rows, True, c.get("username", "")))
+        if alone and m.chat.type == "channel":
+            self.note_post(c.get("sid"), uid, m.message_id)
+        return m.message_id
 
     def _claim(self, chat_id: int, mid: int):
         """bot 会收到账号发的帖子。这是自己发的，不能再当成新帖自动转发。"""

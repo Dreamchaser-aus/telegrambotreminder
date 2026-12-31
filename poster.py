@@ -4,17 +4,19 @@
 只在需要时连线，闲置一分钟就断开。同一份登录资料同时从两台机器连线会被 Telegram 作废，
 而部署新版时新旧程序会短暂并存，所以不能一直连着。"""
 import asyncio
+import base64
 import json
 import logging
 import os
+import struct
 import time
 from contextlib import asynccontextmanager
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
-from telethon.tl.functions.messages import GetEmojiStickersRequest
-from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji, MessageEntityTextUrl
+from telethon.tl.functions.messages import GetAllStickersRequest, GetEmojiStickersRequest, GetStickerSetRequest
+from telethon.tl.types import Channel, InputMediaUploadedPhoto, InputStickerSetShortName, MessageEntityCustomEmoji, MessageEntityTextUrl
 
 import config
 import security
@@ -61,6 +63,22 @@ def why(e: Exception) -> str:
     if isinstance(e, (OSError, asyncio.TimeoutError)):
         return "连不上 Telegram，请稍后再试"
     return f"Telegram 没有接受（{type(e).__name__}）"
+
+
+def document_id(uid: str) -> int:
+    """从 bot 看到的 file_unique_id 取出文件编号，账号才能认出同一张贴纸。连续的 0 会压缩成「0 + 个数」。"""
+    raw, out, i = base64.urlsafe_b64decode(uid + "=" * (-len(uid) % 4)), b"", 0
+    while i < len(raw):
+        if raw[i] == 0 and i + 1 < len(raw):
+            out += bytes(raw[i + 1])
+            i += 2
+        else:
+            out += raw[i:i + 1]
+            i += 1
+    kind, number = struct.unpack("<iq", out)
+    if kind != 2:
+        raise ValueError("not a document")
+    return number
 
 
 def to_entities(src: str, alts: dict, emoji, link) -> Tuple[str, list]:
@@ -333,24 +351,39 @@ class Poster:
             ch = await self._find(client, chat_id)
             # 图片先单独上传：这一步失败时帖子肯定还没发出去。webp 也要当成照片，不能变成文件
             media = InputMediaUploadedPhoto(await asyncio.wait_for(client.upload_file(path), 180)) if path and os.path.exists(path) else None
-            try:
-                if media:
-                    m = await asyncio.wait_for(client.send_file(ch, media, caption=text, parse_mode=None, formatting_entities=marks), 90)
-                else:
-                    m = await asyncio.wait_for(client.send_message(ch, text, parse_mode=None, formatting_entities=marks), 90)
-            except errors.ServerError as e:
-                raise PosterUnsure(type(e).__name__)
-            except errors.RPCError:
-                raise                   # Telegram 明确拒绝
-            except Exception as e:      # 断线、超时：可能其实已经发出
-                raise PosterUnsure(type(e).__name__)
+            if media:
+                m = await self._final(client.send_file(ch, media, caption=text, parse_mode=None, formatting_entities=marks))
+            else:
+                m = await self._final(client.send_message(ch, text, parse_mode=None, formatting_entities=marks))
             has = lambda found: any(isinstance(e, MessageEntityCustomEmoji) for e in found or ())
             return m.id, not has(marks) or has(m.entities)
 
-    async def emoji_packs(self) -> List[dict]:
-        """这个账号加入过的 Premium emoji 包。"""
+    @staticmethod
+    async def _final(sending):
+        """真正发出的那一步。分清「Telegram 明确拒绝」和「可能已经发出」。"""
+        try:
+            return await asyncio.wait_for(sending, 90)
+        except errors.ServerError as e:
+            raise PosterUnsure(type(e).__name__)
+        except errors.RPCError:
+            raise                   # Telegram 明确拒绝
+        except Exception as e:      # 断线、超时
+            raise PosterUnsure(type(e).__name__)
+
+    async def post_sticker(self, chat_id: int, pack: str, uid: str) -> int:
         async with self._use() as client:
-            found = await client(GetEmojiStickersRequest(hash=0))
+            ch = await self._find(client, chat_id)
+            number = document_id(uid)
+            found = await client(GetStickerSetRequest(stickerset=InputStickerSetShortName(pack), hash=0))
+            doc = next((d for d in found.documents if d.id == number), None)
+            if not doc:
+                raise PosterError("找不到这张贴纸")
+            return (await self._final(client.send_file(ch, doc))).id
+
+    async def packs(self, emoji: bool) -> List[dict]:
+        """这个账号加入过的 Premium emoji 包或贴纸包。"""
+        async with self._use() as client:
+            found = await client((GetEmojiStickersRequest if emoji else GetAllStickersRequest)(hash=0))
             return [{"name": s.short_name, "title": s.title, "count": s.count} for s in getattr(found, "sets", ())]
 
     async def views(self, chat_id: int, ids: Iterable[int]) -> List[Tuple[int, Optional[int], Optional[int]]]:

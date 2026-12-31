@@ -63,6 +63,7 @@
     span.ce{ display:inline-block; width:1.35em; height:1.35em; vertical-align:-.3em; overflow:hidden; line-height:1; } span.ce > *{ display:block; width:100% !important; height:100% !important; object-fit:contain; vertical-align:0; background:none; border-radius:0; } .ce.tint{ filter:brightness(0); } .pvRow .ce.tint{ filter:brightness(0) invert(1); }
     .ceBox a,.bubble a{ color:#1A73C7; text-decoration:underline; } .ceBox{ position:relative; width:100%; max-height:340px; overflow-y:auto; padding:9px 12px; border:1px solid var(--field); border-radius:8px; background:#fff; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; cursor:text; } .ceBox:focus{ outline:3px solid #F0A400; outline-offset:0; } .ceBox.blank::before{ content:attr(data-hint); position:absolute; color:var(--muted); pointer-events:none; }
     .cePanel{ margin-top:4px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--ground); } .packTabs{ display:flex; gap:4px; overflow-x:auto; padding:3px 3px 8px; } .packTabs button{ flex:none; width:44px; min-height:44px; padding:0; border-color:transparent; font-size:22px; } .packTabs button[aria-pressed=true]{ background:var(--soft); border-color:var(--act); } .packTabs img.ce.ce{ width:28px; height:28px; } .mineList{ max-height:220px; overflow-y:auto; } #emoMine:empty{ display:none; }
+    .ce.stk.stk{ display:block; width:150px; height:150px; max-height:none; object-fit:contain; margin:0 0 8px; } .bubble + .stk.stk,#pvBtns + .stk.stk,.pvKeys + .stk.stk{ margin:8px 0 0; } .msg .stk.stk{ width:84px; height:84px; } .stkPick{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; } .stkPick .stk.stk{ width:60px; height:60px; margin:0; } .stkPick select{ width:auto; flex:1; min-width:150px; } #stk{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } .stkGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:4px; max-height:330px; overflow-y:auto; } .stkGrid button{ position:relative; min-height:88px; padding:4px; border-color:transparent; } .stkGrid .stk.stk{ width:76px; height:76px; margin:auto; } .stkGrid i{ position:absolute; top:2px; right:6px; font-style:normal; color:#B26A00; }
     #emo{ max-width:560px; max-height:calc(100dvh - 40px); overflow-y:auto; } #emoPacks h3{ font-size:15px; } .emoGrid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:4px; max-height:250px; overflow-y:auto; margin-top:4px; } .emoGrid button{ min-height:46px; padding:0; border-color:transparent; font-size:24px; } .emoGrid img.ce.ce{ width:32px; height:32px; object-fit:contain; } .emoAdd{ margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
     .pvRow{ display:flex; gap:4px; max-width:310px; margin-top:4px; } .pvRow > span{ flex:1; min-width:0; padding:8px 6px; border-radius:7px; background:#56758B; color:#fff; font-size:14px; font-weight:600; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .pvRow > .primary_{ background:#1F6FD0; } .pvRow > .success{ background:#23803D; } .pvRow > .danger{ background:#C0362C; } #rpReset{ font-weight:600; }
     .pick{ position:relative; display:inline-block; } .pick input{ position:absolute; opacity:0; width:1px; height:1px; } .pick input:focus-visible + span{ outline:3px solid #F0A400; outline-offset:2px; }
@@ -150,8 +151,9 @@
           <div class="row" id="imageRow">
             <label class="pick"><input type="file" id="image" accept="image/jpeg,image/png,image/webp"/><span class="btn" id="imageLabel">添加图片（可选）</span></label>
             <button class="plain red" id="clearImage" hidden>移除图片</button><span class="small muted">JPG、PNG、WEBP，10MB 以内</span></div>
+          <div id="msgSticker"></div>
           <fieldset><legend class="lab">按钮</legend><div id="msgButtons"></div></fieldset>
-          <div><div class="lab">用户会看到</div><div class="chat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div><div id="pvBtns"></div></div></div>
+          <div><div class="lab">用户会看到</div><div class="chat" id="pvChat"><div class="bubble"><img id="pvImage" alt="图片预览" hidden/><div id="pvText"></div></div><div id="pvBtns"></div></div></div>
           <div class="row"><button class="primary" id="saveBtn" style="flex:1">加入消息</button><button id="cancelBtn" style="min-height:48px" hidden>取消</button></div>
         </section>
       </div>
@@ -265,6 +267,14 @@
     <div class="emoAdd"><label class="lab" for="emoRef">加入 emoji 包</label><div class="find" style="margin:0"><input type="text" id="emoRef" placeholder="t.me/addemoji/…"/><button class="primary" id="emoAdd">加入</button></div>
       <p class="small muted">在 Telegram 点一个 Premium emoji，打开它的 emoji 包，再复制分享链接。</p><p class="red" id="emoErr" role="alert" hidden></p></div>
   </dialog>
+  <dialog id="stk" aria-labelledby="stkTitle">
+    <div class="head"><h2 id="stkTitle" style="margin:0">选择贴纸</h2><button id="stkClose">关闭</button></div>
+    <p class="small muted" style="margin-top:6px">标着 ★ 的是 Premium 贴纸，最好由发帖账号先发到频道，再转发给其他对象。</p>
+    <div id="stkPacks"></div>
+    <div class="emoAdd" id="stkMine"></div>
+    <div class="emoAdd"><label class="lab" for="stkRef">加入贴纸包</label><div class="find" style="margin:0"><input type="text" id="stkRef" placeholder="t.me/addstickers/…"/><button class="primary" id="stkAdd">加入</button></div>
+      <p class="small muted">在 Telegram 点一张贴纸，打开它的贴纸包，再复制分享链接。</p><p class="red" id="stkErr" role="alert" hidden></p></div>
+  </dialog>
   <dialog id="who" aria-labelledby="whoTitle">
     <div class="wTop"><div class="head"><div><h2 id="whoTitle">收件名单</h2><p class="small muted" id="whoSub"></p></div><button id="whoClose">关闭</button></div>
       <div class="tabs" id="whoTabs"></div>
@@ -275,7 +285,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=14"></script>
+<script src="/static/i18n.js?v=15"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -409,12 +419,12 @@
   function toggleMenu(on) { $('sidebar').classList.toggle('open', on); $('shade').classList.toggle('open', on); $('menuBtn').setAttribute('aria-expanded', on); if (on) $('sideClose').focus(); }
   const LOAD = { overview: () => loadOverview(), team: () => loadTeam(), poster: () => loadPoster(), messages: async () => { await Promise.all([loadMessages(), loadSlots()]); }, schedules: async () => { await loadSlots(); }, chats: () => loadChats(), replies: () => loadReplies(), logs: () => loadLogs(), users: () => { showSeg(seg); } };
   async function route() {
-    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(memTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close(); if ($('where').open) $('where').close();
+    if ($('sidebar').classList.contains('open')) toggleMenu(false); clearTimeout(logTimer); clearTimeout(namesTimer); clearTimeout(memTimer); clearTimeout(ovTimer); if ($('who').open) $('who').close(); if ($('form').open) $('form').close(); if ($('emo').open) $('emo').close(); if ($('stk').open) $('stk').close(); if ($('where').open) $('where').close();
     const [, a, p] = location.hash.split('/'), next = me.bots.find((x) => String(x.id) === a) || null;
     if (dirty() && (next ? next.id : 0) !== (bot ? bot.id : 0)) {
       if (!await ask($t('放弃还没保存的内容？'), $t('「{0}」正在编辑的文案还没保存。', bot.name), $t('放弃并切换'), true)) { history.replaceState(null, '', url(bot.id, view)); drawHead(); return; }
     }
-    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mine = null; for (const x of ['draft', 'rpText']) if ($(x).closePanel) $(x).closePanel(); mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
+    if ((next && next.id) !== (bot && bot.id)) { bot = next; messages = []; slots = []; chats = []; subs = 0; users = null; userPage = 1; $('q').value = ''; resetForm(); saved = {}; drafts = {}; rpKind = 'start'; newOnce(); pfTurn++; pf = null; resetProfile(); pfBusy = false; packs = []; alts = {}; mine = null; stks = []; stkMine = null; for (const x of ['draft', 'rpText']) if ($(x).closePanel) $(x).closePanel(); mem = null; memPage = 1; $('memQ').value = ''; $('findId').value = ''; $('logList').replaceChildren(); $('userRows').replaceChildren(); $('channelList').replaceChildren(); $('slotList').replaceChildren(); $('chatGroups').replaceChildren(); $('userTitle').textContent = $t('订阅用户'); }
     view = bot ? (PAGES.some((x) => x[0] === p) ? p : 'messages') : (a === 'team' || a === 'poster') && me.owner ? a : 'overview';
     document.querySelectorAll('main > .panel').forEach((x) => { x.hidden = x.id !== 'p-' + view; });
     drawHead(); tick(); window.scrollTo(0, 0); LOAD[view]();
@@ -533,7 +543,8 @@
   let packs = [], alts = {}, emoPick = null; const CE = /[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]/gi;
   const LINK = /<a:((?:https?|tg):\/\/[^\s<>]+)>([^]+?)<\/a>/gi;
   const shown = (s) => s.trim().replace(LINK, '$2').replace(CE, (_, id) => alts[id] || '🙂');
-  const ceUrl = (id, what) => '/api/b/' + bot.id + '/emoji/' + id + '/' + what;
+  const brief = (m, n) => (m.image ? $t('［图］') : '') + (m.sticker ? $t('［贴纸］') : '') + first(m.text, n);
+  const ceUrl = (id, what) => '/api/b/' + bot.id + (id.startsWith('s:') ? '/stickers/' + id.slice(2) : '/emoji/' + id) + '/' + what;      // 贴纸写成 s:ID
   const ceImg = (id) => { const alt = alts[id] || '🙂'; return el('img', { className: 'ce', alt, src: ceUrl(id, 'image'), loading: 'lazy', onerror() { this.replaceWith(alt); } }); };
   // 预览里会动的 emoji：先放静态图，看得到时才载入动画，看不到就暂停
   const CALM = matchMedia('(prefers-reduced-motion:reduce)').matches, motions = new Map(); let lottieJs = null, pool = null;
@@ -685,6 +696,50 @@
     render();
   }
 
+  // ================= 贴纸 =================
+  let stks = [], stkTab = '', stkPick = null, stkMine = null;
+  const stkImg = (uid, live) => { const n = (live ? ceLive : ceImg)('s:' + uid); n.classList.add('stk'); return n; };
+  const loadStickers = async () => { stks = await b('stickers'); };
+  function drawStickers() {
+    const box = $('stkPacks'), p = stks.find((x) => x.name === stkTab) || stks[0]; if (!p) box.replaceChildren(el('p', { className: 'small muted', textContent: $t('还没有贴纸包。') }));
+    else {
+      const tabs = el('div', { className: 'packTabs' }, ...stks.map((x) => { const t = label(el('button', { type: 'button', title: x.title, onclick: () => { stkTab = x.name; const at = tabs.scrollLeft; drawStickers(); box.querySelector('.packTabs').scrollLeft = at; } }, ...(x.items[0] ? [ceImg('s:' + x.items[0].uid)] : ['·'])), x.title); t.setAttribute('aria-pressed', x === p); return t; }));
+      const off = label(el('button', { type: 'button', className: 'plain red', textContent: $t('移除'), onclick: guard(async () => { await b('stickers/' + p.name, 'DELETE'); await loadStickers(); drawStickers(); }) }), $t('移除 {0}', p.title));
+      box.replaceChildren(tabs, el('div', { className: 'head' }, el('b', { className: 'small', textContent: p.title }), off), el('div', { className: 'stkGrid' }, ...p.items.map((x) => label(el('button', { type: 'button', onclick: () => { $('stk').close(); stkPick(x); } }, stkImg(x.uid), ...(x.premium ? [el('i', { textContent: '★' })] : [])), x.emoji + (x.premium ? ' Premium' : '')))));
+    }
+    const m = stkMine, mine_ = $('stkMine'); if (!m || !bot || m.bot !== bot.id) { mine_.replaceChildren(); return; }
+    const head = el('div', { className: 'head' }, el('b', { textContent: $t('账号里的贴纸包') })), say = (t) => el('p', { className: 'small muted', textContent: t });
+    if (!m.list) { mine_.replaceChildren(head, say($t('正在读取…'))); return; } if (!m.ready) { mine_.replaceChildren(head, say($t('主管理员登录「发帖账号」后，可以直接读取账号里的贴纸包。'))); return; }
+    const left = m.list.filter((x) => !stks.some((y) => y.name === x.name)); head.append(el('button', { type: 'button', className: 'plain', textContent: $t('重新读取'), disabled: m.busy, onclick: readStickers }));
+    mine_.replaceChildren(head, ...(m.note ? [say(m.note)] : []), ...(left.length ? [el('div', { className: 'mineList' }, ...left.map((x) => el('div', { className: 'whereRow' }, el('span', {}, x.title + ' ', el('span', { className: 'small muted', textContent: $t('{0} 张', x.count) })), label(el('button', { type: 'button', textContent: $t('加入'), disabled: m.busy, onclick: () => takeStickers(x.name) }), $t('加入 {0}', x.title)))))] : m.note ? [] : [say(m.list.length ? $t('账号里的贴纸包都已经加入了。') : $t('这个账号还没有加入任何贴纸包。'))]));
+  }
+  async function readStickers() {
+    const m = stkMine = { bot: bot.id, list: null, ready: true, note: '', busy: false }; drawStickers();
+    try { const r = await b('stickers/account'); m.ready = r.ready; m.list = r.packs; } catch (e) { m.list = []; m.note = e === STALE ? '' : e.message; } if (stkMine === m) drawStickers();
+  }
+  async function takeStickers(ref) {
+    const m = stkMine; if (m) m.busy = true; $('stkAdd').disabled = true; $('stkErr').hidden = true; drawStickers();
+    try { await b('stickers', 'POST', { ref }); const had = stks.map((x) => x.name); await loadStickers(); stkTab = (stks.find((x) => !had.includes(x.name)) || { name: stkTab }).name; $('stkRef').value = ''; } catch (e) { if (e !== STALE) { $('stkErr').textContent = e.message; $('stkErr').hidden = false; } }
+    finally { if (m) m.busy = false; $('stkAdd').disabled = false; if (stkMine === m) drawStickers(); }
+  }
+  const openStickers = guard(async (pick) => { stkPick = pick; $('stkErr').hidden = true; await loadStickers(); drawStickers(); $('stk').showModal(); if (!stkMine || stkMine.bot !== bot.id) readStickers(); });
+  const sameSticker = (a, c) => (a ? a.uid + a.place : '') === (c ? c.uid + c.place : ''), stkBody = (x) => x ? { uid: x.uid, place: x.place } : null;
+  // 选贴纸的那一栏。get 读目前的贴纸，set 换掉它
+  function stickerField(box, get, set) {
+    const draw = () => {
+      const x = get(), pick = el('button', { type: 'button', textContent: x ? $t('更换贴纸') : $t('添加贴纸（可选）'), onclick: () => openStickers((s) => { set({ uid: s.uid, emoji: s.emoji, place: x ? x.place : 'before' }); draw(); }) });
+      if (!x) { box.replaceChildren(el('div', { className: 'stkPick' }, pick)); return; }
+      const place = label(el('select', { onchange: () => { set({ ...x, place: place.value }); draw(); } }, el('option', { value: 'before', textContent: $t('先发贴纸，再发帖子') }), el('option', { value: 'after', textContent: $t('先发帖子，再发贴纸') })), $t('贴纸位置')); place.value = x.place;
+      box.replaceChildren(el('div', { className: 'stkPick' }, stkImg(x.uid), pick, el('button', { type: 'button', className: 'plain red', textContent: $t('移除贴纸'), onclick: () => { set(null); draw(); } }), place), el('p', { className: 'small muted', style: 'margin-top:6px', textContent: $t('贴纸在 Telegram 是单独一条消息。不写文案、不加图片，就只发贴纸。') }));
+    };
+    draw(); return draw;
+  }
+  // 预览：贴纸排在气泡的上面或下面；只有贴纸时不显示气泡
+  function drawSticker(chat, x, main) {
+    const old = chat.querySelector(':scope > .stk'), n = x && old && old.dataset.id === 's:' + x.uid ? old : x ? stkImg(x.uid, true) : null; if (old && old !== n) old.remove();
+    chat.querySelector('.bubble').hidden = !!x && !main; if (!n) return; if (!main || x.place !== 'after') { if (chat.firstChild !== n) chat.prepend(n); } else if (chat.lastChild !== n) chat.append(n); n.querySelectorAll('video').forEach((v) => v.play().catch(() => {}));
+  }
+
   // ================= 按钮排版 =================
   const cleanRows = (rows) => rows.map((r) => r.map((x) => { const y = { text: x.text.trim() }; if (x.action) y.action = x.action; else y.url = (x.url || '').trim(); if (x.icon) y.icon = x.icon; if (x.style) y.style = x.style; return y; })).filter((r) => r.length);
   const sameRows = (a, c) => JSON.stringify(cleanRows(a)) === JSON.stringify(cleanRows(c));
@@ -808,7 +863,7 @@
   let editing = null, imageFile = null, imageUrl = '', busy = false;
   let keys = []; const msgKeys = buttonEditor($('msgButtons'), () => drawForm());
   const media = (n) => '/media/' + encodeURIComponent(n);
-  const msgDirty = () => (!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || !sameRows(keys, editing ? editing.buttons : []);
+  const msgDirty = () => (!!$('draft').value.trim() && $('draft').value !== (editing ? editing.text : '')) || !sameRows(keys, editing ? editing.buttons : []) || !sameSticker(msgSticker, editing && editing.sticker);
   const dirty = () => !!bot && (msgDirty() || KINDS.some(rpChanged) || pfChanged() || onceDirty());
   const loadMessages = guard(async () => { const [list] = await Promise.all([b('messages'), loadEmoji()]); messages = list; drawMessages(); drawForm(); drawSetup(); });
   function drawSetup() {
@@ -824,6 +879,7 @@
       const c = el('article', { className: 'card msg' + (editing && editing.id === m.id ? ' on' : '') });
       if (m.image) c.append(el('a', { className: 'pic', href: media(m.image), target: '_blank' }, el('img', { src: media(m.image), alt: $t('消息配图'), loading: 'lazy' })));
       const long = m.text.length > 260 || m.text.split('\n').length > 6, body = el('div', { className: 'body' + (long ? ' long' : '') }), t = el('div', { className: 'txt' }, body);
+      if (m.sticker) { const s = stkImg(m.sticker.uid, true); if (m.sticker.place === 'after' && (m.text || m.image)) body.after(s); else t.prepend(s); }
       rich(body, m.text);
       if (long) { const more = el('button', { className: 'plain more', textContent: $t('展开全文'), onclick: () => { more.textContent = body.classList.toggle('long') ? $t('展开全文') : $t('收起'); } }); t.append(more); }
       const own = [...new Set(slots.filter((s) => s.message_id === m.id).map(hhmm))], pool = slots.some((s) => s.message_id === null), uses = el('div', { className: 'uses' });
@@ -839,21 +895,22 @@
     $('count').textContent = text.length + ' / ' + max; $('count').className = over ? 'small red' : 'small muted'; $('over').hidden = !over; $('over').textContent = $t('超出 Telegram 上限，请删减。{0}', img ? $t('带图片时最多 1024 字。') : '');
     $('imageLabel').textContent = imageFile ? $t('更换图片') : $t('添加图片（可选）'); $('clearImage').hidden = !imageFile;
     const src = editing ? (editing.image ? media(editing.image) : '') : imageUrl; $('pvImage').hidden = !src; if (src) $('pvImage').src = src; else $('pvImage').removeAttribute('src');
-    rich($('pvText'), $('draft').value.trim() || $t('文案会显示在这里，换行也会保留。')); drawKeys($('pvBtns'), keys); $('pvText').className = text ? '' : 'muted';
-    $('saveBtn').textContent = busy ? $t('正在保存…') : editing ? $t('保存修改') : $t('加入消息'); $('saveBtn').disabled = busy || over || !text;
+    rich($('pvText'), $('draft').value.trim() || $t('文案会显示在这里，换行也会保留。')); drawKeys($('pvBtns'), keys); $('pvText').className = text ? '' : 'muted'; drawSticker($('pvChat'), msgSticker, !!text || img);
+    $('saveBtn').textContent = busy ? $t('正在保存…') : editing ? $t('保存修改') : $t('加入消息'); $('saveBtn').disabled = busy || over || !text && !msgSticker;
   }
   function setImage(f) { if (imageUrl) URL.revokeObjectURL(imageUrl); imageFile = f; imageUrl = f ? URL.createObjectURL(f) : ''; if (!f) $('image').value = ''; }
-  function resetForm() { editing = null; keys = []; msgKeys.set(keys); $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
+  let msgSticker = null, drawMsgSticker = null; const setMsgSticker = (x) => { msgSticker = x; if (drawMsgSticker) drawMsgSticker(); };
+  function resetForm() { editing = null; setMsgSticker(null); keys = []; msgKeys.set(keys); $('draft').value = ''; setImage(null); drawMessages(); drawForm(); }
   async function startEdit(m) {
     if (msgDirty() && !await ask($t('放弃还没保存的内容？'), $t('正在编辑的文案会被替换。'), $t('放弃并继续'), true)) return;
-    setImage(null); editing = m; $('draft').value = m.text; keys = copyRows(m.buttons); msgKeys.set(keys); drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
+    setImage(null); editing = m; setMsgSticker(m.sticker); $('draft').value = m.text; keys = copyRows(m.buttons); msgKeys.set(keys); drawMessages(); drawForm(); $('composer').scrollIntoView({ block: 'nearest' }); $('draft').focus();
   }
-  const delMessage = guard(async (m) => { if (!await ask($t('删除这条消息？'), $t('「{0}」删除后无法恢复。', first(m.text)), $t('删除'), true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast($t('已删除')); await loadMessages(); });
+  const delMessage = guard(async (m) => { if (!await ask($t('删除这条消息？'), $t('「{0}」删除后无法恢复。', brief(m)), $t('删除'), true)) return; await b('messages/' + m.id, 'DELETE'); if (editing && editing.id === m.id) resetForm(); toast($t('已删除')); await loadMessages(); });
   const saveMessage = guard(async () => {
     if ($('saveBtn').disabled) return; busy = true; drawForm(); const was = editing;
     try {
-      if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text, buttons: cleanRows(keys) }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
-      else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); fd.append('buttons', JSON.stringify(cleanRows(keys))); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
+      if (was) { try { await b('messages/' + was.id, 'PATCH', { text: $('draft').value, was: was.text, buttons: cleanRows(keys), sticker: stkBody(msgSticker) }); } catch (e) { if (e.status === 409 || e.status === 404) { editing = null; await loadMessages(); } throw e; } }
+      else { const fd = new FormData(); fd.append('text', $('draft').value.trim()); fd.append('buttons', JSON.stringify(cleanRows(keys))); fd.append('sticker', JSON.stringify(stkBody(msgSticker))); if (imageFile) fd.append('file', imageFile); await b('messages', 'POST', fd); }
       resetForm(); toast(was ? $t('已保存') : $t('已加入')); await loadMessages();
     } finally { busy = false; drawForm(); }
   });
@@ -861,7 +918,7 @@
   // ================= 选择「发什么、发给谁」 =================
   function destPicker(start) {
     const s = { message_id: start.message_id ?? null, to_users: !!start.to_users, targets: new Set(start.targets || []), via: start.via || null };
-    const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: $t('每次随机抽一条（共 {0} 条）', messages.length) }), ...messages.map((m) => el('option', { value: m.id, textContent: (m.image ? $t('［图］') : '') + first(m.text, 36) })));
+    const sel = el('select', { onchange: (e) => { s.message_id = e.target.value ? +e.target.value : null; } }, el('option', { value: '', textContent: $t('每次随机抽一条（共 {0} 条）', messages.length) }), ...messages.map((m) => el('option', { value: m.id, textContent: brief(m, 36) })));
     sel.value = s.message_id ?? '';
     const box = el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('发给谁') }));
     const live = chats.filter((c) => c.active);
@@ -887,24 +944,24 @@
   const describe = (s) => { const from = s.via && chats.find((c) => c.id === s.via), names = s.targets.filter((id) => !from || id !== s.via).map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); if (from) return names.length ? $t('先发到「{0}」，再转发给 {1}', from.title, names.join($t('、'))) : from.title; return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
   const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
   // 只发一次的内容：关掉弹窗也保留，发出后才清空
-  let once = null; const newOnce = () => { if (once && once.url) URL.revokeObjectURL(once.url); once = { text: '', file: null, url: '', buttons: [] }; }; newOnce();
-  const onceDirty = () => !!once.text.trim() || !!once.file || once.buttons.length > 0;
+  let once = null; const newOnce = () => { if (once && once.url) URL.revokeObjectURL(once.url); once = { text: '', file: null, url: '', buttons: [], sticker: null }; }; newOnce();
+  const onceDirty = () => !!once.text.trim() || !!once.file || !!once.sticker || once.buttons.length > 0;
   function onceForm() {
     const o = once, area = el('textarea', { rows: 5, value: o.text, placeholder: $t('输入要发送的内容') }), count = el('span', { className: 'small muted' }), emo = el('button', { type: 'button', className: 'plain emoBtn', textContent: 'Premium emoji' });
     const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }), pickText = el('span', { className: 'btn' }), off = el('button', { type: 'button', className: 'plain red', textContent: $t('移除图片') });
-    const pvImg = el('img', { alt: $t('图片预览') }), pvText = el('div'), pvKeys = el('div'), keyBox = el('div');
+    const pvImg = el('img', { alt: $t('图片预览') }), pvText = el('div'), pvKeys = el('div', { className: 'pvKeys' }), keyBox = el('div'), stkBox = el('div'), pvChat = el('div', { className: 'chat' }, el('div', { className: 'bubble' }, pvImg, pvText), pvKeys);
     const limit = () => o.file ? 1024 : 4096, text = () => shown(o.text);
     const draw = () => {
       count.textContent = text().length + ' / ' + limit(); count.className = text().length > limit() ? 'small red' : 'small muted'; pickText.textContent = o.file ? $t('更换图片') : $t('添加图片'); off.hidden = pvImg.hidden = !o.file; if (o.url) pvImg.src = o.url; else pvImg.removeAttribute('src');
-      pvText.hidden = !!o.file && !text(); rich(pvText, o.text.trim() || $t('文案会显示在这里，换行也会保留。')); pvText.className = text() ? '' : 'muted'; drawKeys(pvKeys, o.buttons);
+      pvText.hidden = !!o.file && !text(); rich(pvText, o.text.trim() || $t('文案会显示在这里，换行也会保留。')); pvText.className = text() ? '' : 'muted'; drawKeys(pvKeys, o.buttons); drawSticker(pvChat, o.sticker, !!text() || !!o.file);
     };
     const setFile = (f) => { if (o.url) URL.revokeObjectURL(o.url); o.file = f || null; o.url = f ? URL.createObjectURL(f) : ''; draw(); };
     area.oninput = () => { o.text = area.value; draw(); }; file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) setFile(f); }; off.onclick = () => setFile(null);
     const words = field($t('文案'), area), head = el('div', { className: 'head' }); words.prepend(head); head.append(words.querySelector('label'), count); words.append(emo); emojiBox(area, emo);
-    const node = el('div', { className: 'stack', style: 'gap:18px' }, words, el('div', { className: 'row' }, el('label', { className: 'pick' }, file, pickText), off, el('span', { className: 'small muted', textContent: $t('JPG、PNG、WEBP，10MB 以内') })),
-      el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('按钮') }), keyBox), el('div', {}, el('div', { className: 'lab', textContent: $t('用户会看到') }), el('div', { className: 'chat' }, el('div', { className: 'bubble' }, pvImg, pvText), pvKeys)));
-    buttonEditor(keyBox, draw).set(o.buttons); draw();
-    return { node, check() { if (!text() && !o.file) throw new Error($t('请填写文案或添加图片')); if (text().length > limit()) throw new Error($t('超出 Telegram 上限，请删减。{0}', o.file ? $t('带图片时最多 1024 字。') : '')); } };
+    const node = el('div', { className: 'stack', style: 'gap:18px' }, words, el('div', { className: 'row' }, el('label', { className: 'pick' }, file, pickText), off, el('span', { className: 'small muted', textContent: $t('JPG、PNG、WEBP，10MB 以内') })), stkBox,
+      el('fieldset', {}, el('legend', { className: 'lab', textContent: $t('按钮') }), keyBox), el('div', {}, el('div', { className: 'lab', textContent: $t('用户会看到') }), pvChat));
+    buttonEditor(keyBox, draw).set(o.buttons); stickerField(stkBox, () => o.sticker, (x) => { o.sticker = x; draw(); }); draw();
+    return { node, check() { if (!text() && !o.file && !o.sticker) throw new Error($t('请填写文案，或添加图片或贴纸')); if (text().length > limit()) throw new Error($t('超出 Telegram 上限，请删减。{0}', o.file ? $t('带图片时最多 1024 字。') : '')); } };
   }
   const sendNow = guard(async () => {
     await Promise.all([refreshAll(), loadEmoji()]); const p = destPicker({}), name = bot.name, o = onceForm(); let fresh_ = !messages.length || onceDirty();
@@ -913,9 +970,9 @@
     const swap = (x) => { fresh_ = x; one.setAttribute('aria-pressed', x); old.setAttribute('aria-pressed', !x); o.node.hidden = note.hidden = !x; p.what.hidden = x; }; one.onclick = () => swap(true); old.onclick = () => swap(false); swap(fresh_);
     form($t('用「{0}」立即群发', name), $t('发出后无法撤回。'), [el('div', {}, tabs, note), o.node, p.what, ...p.to], $t('下一步'), async () => {
       const d = p.body(), now_ = fresh_; if (now_) o.check(); if (!d.to_users && !d.targets.length) throw new Error($t('请至少选一个发送对象'));
-      const m = messages.find((x) => x.id === d.message_id), what = now_ ? (once.text.trim() ? $t('「{0}」', first(once.text)) : $t('一张图片')) : m ? $t('「{0}」', first(m.text)) : $t('随机抽一条');
+      const m = messages.find((x) => x.id === d.message_id), what = now_ ? (once.text.trim() ? $t('「{0}」', first(once.text)) : once.file ? $t('一张图片') : $t('一张贴纸')) : m ? $t('「{0}」', brief(m)) : $t('随机抽一条');
       if (!await ask($t('确定用「{0}」发送？', name), $t('内容：{0}。发给：{1}。', what, describe(d)), $t('确认群发'))) throw new Error($t('还没有发送'));
-      if (now_) { const fd = new FormData(); fd.append('text', once.text.trim()); fd.append('buttons', JSON.stringify(cleanRows(once.buttons))); fd.append('to', JSON.stringify(d)); if (once.file) fd.append('file', once.file); await b('sends/once', 'POST', fd); newOnce(); } else await b('sends', 'POST', d);
+      if (now_) { const fd = new FormData(); fd.append('text', once.text.trim()); fd.append('buttons', JSON.stringify(cleanRows(once.buttons))); fd.append('sticker', JSON.stringify(stkBody(once.sticker))); fd.append('to', JSON.stringify(d)); if (once.file) fd.append('file', once.file); await b('sends/once', 'POST', fd); newOnce(); } else await b('sends', 'POST', d);
       toast($t('已开始群发'), $t('查看进度'), () => { location.hash = url(bot.id, 'logs'); });
     });
   });
@@ -926,7 +983,7 @@
     $('slotNote').textContent = $t('按{0}时间。每个排程可以发不同的内容到不同的地方。', TZ_NAME);
     $('slotList').replaceChildren(...(slots.length ? slots.map((s) => {
       const m = messages.find((x) => x.id === s.message_id);
-      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('div', { className: 'grow' }, el('div', { className: 'clip', textContent: m ? (m.image ? $t('［图］') : '') + first(m.text, 80) : $t('每次随机抽一条') }), el('div', { className: 'small muted', textContent: $t('发给：{0}', describe(s)) })),
+      return el('div', { className: 'slot' }, el('b', { textContent: hhmm(s) }), el('div', { className: 'grow' }, el('div', { className: 'clip', textContent: m ? brief(m, 80) : $t('每次随机抽一条') }), el('div', { className: 'small muted', textContent: $t('发给：{0}', describe(s)) })),
         el('div', { className: 'row', style: 'gap:2px;flex-wrap:nowrap' }, label(el('button', { className: 'plain', textContent: $t('编辑'), onclick: () => editSlot(s) }), $t('编辑 {0}', hhmm(s))), label(el('button', { className: 'plain red', textContent: $t('删除'), onclick: () => delSlot(s) }), $t('删除 {0}', hhmm(s)))));
     }) : [el('div', { className: 'empty' }, el('h2', { textContent: $t('还没有排程') }), el('p', { className: 'muted', textContent: $t('设定时间后，bot 每天会自动发送。') }), el('button', { textContent: $t('新增排程'), onclick: () => editSlot(null) }))]));
   }
@@ -1085,7 +1142,8 @@
   $('jumpBtn').onclick = () => { if (editing) resetForm(); $('composer').scrollIntoView(); $('draft').focus({ preventScroll: true }); };
   $('rpText').oninput = (e) => { drafts[rpKind].text = e.target.value; drawReplyState(); }; $('rpSave').onclick = saveReply; for (const k in PF) $(PF[k][0]).oninput = (e) => { pfd[k] = e.target.value; drawProfile(); }; $('pfFile').onchange = pickPhoto; $('pfSave').onclick = saveProfile; $('pfReset').onclick = () => { resetProfile(); fillProfile(); }; $('rpReset').onclick = () => { drafts[rpKind] = fresh(rpKind); drawReply(); };
   $('rpFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 10 * 1024 * 1024) { toast($t('图片超过 10MB')); e.target.value = ''; return; } rpImage(f); }; $('rpNoImg').onclick = () => rpImage(null);
-  emojiBox($('rpText'), $('rpEmo')); emojiBox($('draft'), $('draftEmo')); $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
+  emojiBox($('rpText'), $('rpEmo')); emojiBox($('draft'), $('draftEmo')); drawMsgSticker = stickerField($('msgSticker'), () => msgSticker, (x) => { msgSticker = x; drawForm(); }); $('stkClose').onclick = () => $('stk').close(); $('stkAdd').onclick = () => { const x = $('stkRef').value.trim(); if (x) takeStickers(x); else $('stkRef').focus(); }; $('stk').onclick = (e) => { if (e.target === $('stk')) $('stk').close(); };
+  $('emoClose').onclick = () => $('emo').close(); $('emoAdd').onclick = addEmoji; $('emo').onclick = (e) => { if (e.target === $('emo')) $('emo').close(); };
   $('q').oninput = $('pageSize').onchange = () => { userPage = 1; drawUsers(); }; $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('csv').onclick = exportUsers; $('importFile').onchange = importUsers; $('namesBtn').onclick = refreshNames;
   $('whoClose').onclick = () => $('who').close(); $('whoQ').oninput = () => { who.page = 1; drawWho(); }; $('whoCsv').onclick = whoCsv; $('whoPrev').onclick = () => { who.page--; drawWho(); }; $('whoNext').onclick = () => { who.page++; drawWho(); }; $('who').onclick = (e) => { if (e.target === $('who')) $('who').close(); };
   window.addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });

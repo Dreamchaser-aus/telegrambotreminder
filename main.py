@@ -29,7 +29,7 @@ import config
 import security
 from db import SessionLocal, init_db
 from migrate import migrate
-from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
+from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, MessageSticker, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, StickerPack, Subscriber, now, utc
 from poster import PosterError, poster
 from runner import BotRunner, plain_text
 
@@ -357,7 +357,7 @@ async def api_delete_bot(bot_id: int, _: Me = Depends(need_owner)):
         if avatar:
             images.append(avatar.value)
         db.execute(delete(SendResult).where(SendResult.send_id.in_(select(Send.id).where(Send.bot_id == bot_id))))
-        for model in (Send, SendPost, Schedule, ScheduleVia, MessageButtons, Message, Reply, EmojiPack, Member, Chat, Subscriber, AccountBot):
+        for model in (Send, SendPost, Schedule, ScheduleVia, MessageButtons, MessageSticker, Message, Reply, EmojiPack, StickerPack, Member, Chat, Subscriber, AccountBot):
             db.execute(delete(model).where(model.bot_id == bot_id))
         db.execute(delete(Meta).where(Meta.key.in_([f"color:{bot_id}", f"avatar:{bot_id}"]) | Meta.key.like(f"quiet:{bot_id}:%") | Meta.key.like(f"account:{bot_id}:%")))
         db.delete(row)
@@ -535,9 +535,9 @@ def lines(text) -> str:
     return str(text or "").replace("\r\n", "\n")
 
 
-def check_text(text) -> str:
+def check_text(text, optional: bool = False) -> str:
     text = lines(text).strip()
-    if not text:
+    if not text and not optional:
         raise HTTPException(400, "请填写文案")
     return text
 
@@ -568,18 +568,53 @@ def set_buttons(db, m: Message, rows: list):
         db.execute(delete(MessageButtons).where(MessageButtons.message_id == m.id))
 
 
+def pick_sticker(db, r: BotRunner, raw) -> Optional[dict]:
+    """浏览器只传 {uid, place}；其他资料从这个 bot 的贴纸包，或消息原本的贴纸里拿。"""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "null")
+        except ValueError:
+            raw = {}
+    if raw is None:
+        return None
+    uid = str(raw.get("uid") or "") if isinstance(raw, dict) else ""
+    item = find_sticker(db, r.id, uid)
+    if not item:
+        raise HTTPException(400, "找不到这张贴纸，请重新选择")
+    return {**item, "place": "after" if raw.get("place") == "after" else "before"}
+
+
+def find_sticker(db, bot_id: int, uid: str) -> Optional[dict]:
+    for p in db.scalars(select(StickerPack).where(StickerPack.bot_id == bot_id)):
+        for x in json.loads(p.items):
+            if x["uid"] == uid:
+                return x
+    return next((x for x in map(json.loads, db.scalars(select(MessageSticker.data).where(MessageSticker.bot_id == bot_id))) if x["uid"] == uid), None)
+
+
+def set_sticker(db, m: Message, sticker: Optional[dict]):
+    if sticker:
+        db.merge(MessageSticker(message_id=m.id, bot_id=m.bot_id, data=json.dumps(sticker, ensure_ascii=False)))
+    else:
+        db.execute(delete(MessageSticker).where(MessageSticker.message_id == m.id))
+
+
 @app.get("/api/b/{bot_id}/messages")
 def api_messages(r: BotRunner = Depends(need_bot)):
     with SessionLocal() as db:
         used = dict(db.execute(select(Schedule.message_id, func.count()).where(Schedule.bot_id == r.id).group_by(Schedule.message_id)).all())
         rows = {x.message_id: json.loads(x.buttons) for x in db.scalars(select(MessageButtons).where(MessageButtons.bot_id == r.id))}
-        return [{"id": m.id, "text": lines(m.text), "image": m.image, "used": used.get(m.id, 0), "buttons": rows.get(m.id, [])}
+        stickers = {x.message_id: json.loads(x.data) for x in db.scalars(select(MessageSticker).where(MessageSticker.bot_id == r.id))}
+        face = lambda x: {k: x[k] for k in ("uid", "emoji", "place")} if x else None
+        return [{"id": m.id, "sticker": face(stickers.get(m.id)), "text": lines(m.text), "image": m.image, "used": used.get(m.id, 0), "buttons": rows.get(m.id, [])}
                 for m in db.scalars(select(Message).where(Message.bot_id == r.id).order_by(Message.id))]
 
 
 @app.post("/api/b/{bot_id}/messages")
-async def api_add_message(text: str = Form(...), buttons: str = Form("[]"), file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
-    text, rows, name = check_text(text), clean_buttons(buttons), None
+async def api_add_message(text: str = Form(""), buttons: str = Form("[]"), sticker: str = Form(""), file: Optional[UploadFile] = File(None), r: BotRunner = Depends(need_bot)):
+    with SessionLocal() as db:
+        st = pick_sticker(db, r, sticker)
+    text, rows, name = check_text(text, bool(st)), clean_buttons(buttons), None
     check_length(text, bool(file))
     if file:
         name = await save_image(file, r.id)
@@ -588,6 +623,7 @@ async def api_add_message(text: str = Form(...), buttons: str = Form("[]"), file
         db.add(m)
         db.flush()
         set_buttons(db, m, rows)
+        set_sticker(db, m, st)
         db.commit()
     return {"ok": True}
 
@@ -598,7 +634,10 @@ def api_edit_message(mid: int, payload: dict, r: BotRunner = Depends(need_bot)):
         m = own(db, Message, mid, r.id)
         if payload.get("was") is not None and lines(payload["was"]) != lines(m.text):
             raise HTTPException(409, "这条消息刚被别人改过，已刷新，请重新编辑")
-        m.text = check_text(payload.get("text"))
+        st = pick_sticker(db, r, payload["sticker"]) if "sticker" in payload else db.get(MessageSticker, m.id)
+        m.text = check_text(payload.get("text"), bool(st))
+        if "sticker" in payload:
+            set_sticker(db, m, st)
         check_length(m.text, bool(m.image))
         if isinstance(payload.get("buttons"), list):
             set_buttons(db, m, clean_buttons(json.dumps(payload["buttons"])))
@@ -615,6 +654,7 @@ def api_delete_message(mid: int, r: BotRunner = Depends(need_bot)):
             raise HTTPException(400, f"有 {used} 个排程指定了这条消息，请先改掉排程")
         image = m.image
         db.execute(delete(MessageButtons).where(MessageButtons.message_id == mid))
+        db.execute(delete(MessageSticker).where(MessageSticker.message_id == mid))
         db.delete(m)
         db.commit()
     if image:
@@ -730,7 +770,7 @@ async def api_account_emoji(_: BotRunner = Depends(need_bot)):
     if not poster.ready:
         return {"ready": False, "packs": []}
     try:
-        return {"ready": True, "packs": await poster.emoji_packs()}
+        return {"ready": True, "packs": await poster.packs(True)}
     except PosterError as e:
         raise HTTPException(400, str(e))
 
@@ -817,6 +857,86 @@ async def api_emoji_image(emoji_id: str, r: BotRunner = Depends(need_bot)):
     with open(path, "rb") as f:
         data = f.read()
     kind = "image/webp" if data[:4] == b"RIFF" else "image/png" if data[:4] == b"\x89PNG" else "image/jpeg"
+    return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=2592000", "X-Content-Type-Options": "nosniff"})
+
+
+# ---- 贴纸 ----
+@app.get("/api/b/{bot_id}/stickers")
+def api_stickers(r: BotRunner = Depends(need_bot)):
+    with SessionLocal() as db:
+        return [{"name": p.name, "title": p.title, "items": [{k: x[k] for k in ("uid", "emoji", "premium")} for x in json.loads(p.items)]}
+                for p in db.scalars(select(StickerPack).where(StickerPack.bot_id == r.id).order_by(StickerPack.title))]
+
+
+@app.post("/api/b/{bot_id}/stickers")
+async def api_add_stickers(payload: dict, r: BotRunner = Depends(need_bot)):
+    """接受贴纸包链接（t.me/addstickers/xxx）或包名。"""
+    need_running(r)
+    name = re.sub(r"^(https?://)?(t\.me|telegram\.me)/(addemoji|addstickers)/", "", str(payload.get("ref") or "").strip(), flags=re.I).split("?")[0].strip("/")
+    if not re.fullmatch(r"[A-Za-z]\w{0,63}", name):
+        raise HTTPException(400, "请贴上贴纸包的链接，例如 t.me/addstickers/xxx")
+    try:
+        found = await r.bot.do_api_request("getStickerSet", api_kwargs={"name": name})
+    except TelegramError:
+        raise HTTPException(400, "找不到这个贴纸包，请检查链接")
+    if found.get("sticker_type") != "regular":
+        raise HTTPException(400, "这不是贴纸包，emoji 包请到「Premium emoji」加入")
+    items = [{"uid": x["file_unique_id"], "set": found["name"], "file": x["file_id"], "emoji": x.get("emoji") or "🙂", "premium": bool(x.get("premium_animation")), "tgs": bool(x.get("is_animated")),
+              "thumb": (x.get("thumbnail") or {}).get("file_id") or ("" if x.get("is_animated") or x.get("is_video") else x["file_id"])} for x in found["stickers"]]
+    with SessionLocal() as db:
+        db.merge(StickerPack(bot_id=r.id, name=found["name"], title=found["title"][:128], items=json.dumps(items, ensure_ascii=False)))
+        db.commit()
+    return {"ok": True, "title": found["title"]}
+
+
+@app.get("/api/b/{bot_id}/stickers/account")
+async def api_account_stickers(_: BotRunner = Depends(need_bot)):
+    if not poster.ready:
+        return {"ready": False, "packs": []}
+    try:
+        return {"ready": True, "packs": await poster.packs(False)}
+    except PosterError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/b/{bot_id}/stickers/{name}")
+def api_delete_stickers(name: str, r: BotRunner = Depends(need_bot)):
+    """已经用在消息里的贴纸有自己的一份资料，不受影响。"""
+    with SessionLocal() as db:
+        db.execute(delete(StickerPack).where(StickerPack.bot_id == r.id, StickerPack.name == name))
+        db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/b/{bot_id}/stickers/{uid}/{what}")
+async def api_sticker_file(uid: str, what: str, r: BotRunner = Depends(need_bot)):
+    """image：静态预览图；motion：原图，可能会动。第一次用到时才下载。"""
+    if what not in ("image", "motion") or not re.fullmatch(r"[\w-]{6,40}", uid, re.ASCII):       # 会用在文件名里
+        raise HTTPException(404, "没有预览图")
+    with SessionLocal() as db:
+        x = find_sticker(db, r.id, uid)
+    file_id = x and x["thumb" if what == "image" else "file"]
+    if not file_id:
+        raise HTTPException(404, "没有预览图")
+    path = os.path.join(config.MEDIA_DIR, f"sticker_{uid}.{what}")
+    if not os.path.exists(path):
+        need_running(r)
+        try:
+            async with emoji_slots:
+                data = bytes(await (await r.bot.get_file(file_id)).download_as_bytearray())
+            if x["tgs"] and what == "motion":
+                data = unpack_tgs(data)
+        except TelegramError:
+            raise HTTPException(503, "暂时读不到预览图")
+        except (ValueError, zlib.error):
+            raise HTTPException(404, "没有预览图")
+        temp = f"{path}.{uuid.uuid4().hex}"
+        with open(temp, "wb") as f:
+            f.write(data)
+        os.replace(temp, path)
+    with open(path, "rb") as f:
+        data = f.read()
+    kind = next((k for head, k in ((b"\x1aE\xdf\xa3", "video/webm"), (b"{", "application/json"), (b"\x89PNG", "image/png"), (b"\xff\xd8", "image/jpeg")) if data.startswith(head)), "image/webp")
     return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=2592000", "X-Content-Type-Options": "nosniff"})
 
 
@@ -1120,13 +1240,15 @@ async def api_send_now(payload: dict, r: BotRunner = Depends(need_bot), me: Me =
 
 
 @app.post("/api/b/{bot_id}/sends/once")
-async def api_send_once(text: str = Form(""), buttons: str = Form("[]"), to: str = Form(...), file: Optional[UploadFile] = File(None),
+async def api_send_once(text: str = Form(""), buttons: str = Form("[]"), sticker: str = Form(""), to: str = Form(...), file: Optional[UploadFile] = File(None),
                         r: BotRunner = Depends(need_bot), me: Me = Depends(need_login)):
     """写好就发，只发这一次：不会加入已保存的消息，排程也抽不到。"""
     need_running(r)
     text, rows = lines(text).strip(), clean_buttons(buttons)
-    if not text and not file:
-        raise HTTPException(400, "请填写文案或添加图片")
+    with SessionLocal() as db:
+        st = pick_sticker(db, r, sticker)
+    if not text and not file and not st:
+        raise HTTPException(400, "请填写文案，或添加图片或贴纸")
     check_length(text, bool(file))
     try:
         where = json.loads(to)
@@ -1137,7 +1259,7 @@ async def api_send_once(text: str = Form(""), buttons: str = Form("[]"), to: str
         d = destination(db, r, where)
     image = await save_image(file, r.id, "once_") if file else None
     return {"ok": True, "id": r.broadcast("manual", None, d["to_users"], d["targets"], actor=me.name, via=d["via"],
-                                          once={"text": text, "image": image, "rows": rows})}
+                                          once={"text": text, "image": image, "rows": rows, "sticker": st})}
 
 
 @app.post("/api/b/{bot_id}/sends/{sid}/stop")

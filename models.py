@@ -117,6 +117,23 @@ class EmojiPack(Base):
     items: Mapped[str]   = mapped_column(Text, default="[]")               # JSON：[[emoji ID, 普通 emoji, 预览图 file_id]]
 
 
+class StickerPack(Base):
+    """后台可以选用的贴纸包。文件 ID 只对各自的 bot 有效，所以按 bot 存。"""
+    __tablename__ = "sticker_packs"
+    bot_id: Mapped[int]  = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str]    = mapped_column(String(64), primary_key=True)
+    title: Mapped[str]   = mapped_column(String(128), default="")
+    items: Mapped[str]   = mapped_column(Text, default="[]")               # JSON：[{uid, set, file, thumb, emoji, premium, tgs}]
+
+
+class MessageSticker(Base):
+    """消息附带的贴纸。贴纸在 Telegram 是单独一条，place 决定排在帖子前面还是后面。"""
+    __tablename__ = "message_stickers"
+    message_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    bot_id: Mapped[int]     = mapped_column(Integer, index=True)
+    data: Mapped[str]       = mapped_column(Text)                          # JSON：StickerPack 的一项，加上 place
+
+
 class Schedule(Base):
     __tablename__ = "schedules"
     id: Mapped[int]        = mapped_column(Integer, primary_key=True)
