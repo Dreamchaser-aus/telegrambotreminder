@@ -22,11 +22,15 @@
     .tool::after{ content:attr(data-tip); position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); padding:4px 10px; border-radius:6px; background:var(--ink); color:#fff; font-size:14px; font-weight:400; white-space:nowrap; pointer-events:none; visibility:hidden; } .tool:hover::after,.tool:focus-visible::after{ visibility:visible; } .sideEnd > :first-child::after,.sideEnd > :first-child .tool::after{ left:0; transform:none; } .sideEnd > :last-child .tool::after{ left:auto; right:0; transform:none; }
     .alert{ flex:none; color:var(--bad); font-size:14px; font-weight:600; } .item .alert.calm{ color:var(--muted); font-weight:400; }
     /* 顶部：换成当前品牌的颜色 */
-    .top{ margin-top:14px; background:linear-gradient(105deg,var(--brand) 25%,color-mix(in srgb,var(--brand) 86%,transparent)); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); color:#fff; padding:22px 26px 14px; border:1px solid rgb(255 255 255/.28); border-radius:20px; box-shadow:0 1px 0 rgb(255 255 255/.35) inset,0 18px 40px -22px var(--brand); } .top .in{ max-width:1180px; margin:0 auto; }
+    .top{ margin-top:14px; background:linear-gradient(105deg,var(--brand) 25%,color-mix(in srgb,var(--brand) 86%,transparent)); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); color:#fff; padding:22px 26px 0; border:1px solid rgb(255 255 255/.28); border-bottom:0; border-radius:20px; box-shadow:0 1px 0 rgb(255 255 255/.35) inset; } .top .in{ max-width:1180px; margin:0 auto; }
     .topRow{ display:flex; align-items:center; gap:16px; padding-bottom:18px; } .top h1{ font-size:26px; overflow-wrap:anywhere; } .top .face{ width:48px; height:48px; border-radius:10px; font-size:26px; background:var(--tone,#fff); color:#fff; }
     .topText{ flex:1; min-width:0; } .topText p{ color:#fff; text-wrap:balance; } #sendBtn{ min-height:48px; padding:0 22px; }
     .top,#toast{ --focus:#FF9A8F; } #menuBtn{ display:none; }
-    nav{ display:flex; gap:4px; } #nav:not(:empty){ width:fit-content; padding:4px; border-radius:14px; background:rgb(0 0 0/.16); box-shadow:0 1px 2px rgb(0 0 0/.16) inset; } nav a{ padding:8px 16px; border-radius:10px; color:#fff; text-decoration:none; } nav a:hover{ background:rgb(255 255 255/.16); } nav a[aria-current]{ background:rgb(255 255 255/.94); color:var(--ink); font-weight:600; }
+    /* 液态缺口：选中的分页从页面往上长进顶栏，和页面连成一片；两个角是内凹的弧线 */
+    nav{ position:relative; display:flex; width:fit-content; margin-left:14px; } nav a{ position:relative; z-index:1; display:grid; justify-items:center; padding:12px 20px 14px; border-radius:16px 16px 0 0; color:#fff; text-decoration:none; transition:color .18s .06s; } nav a::after{ content:attr(data-t); height:0; overflow:hidden; visibility:hidden; font-weight:600; } nav a:not([aria-current]):hover{ background:linear-gradient(rgb(255 255 255/.13),transparent); } nav a[aria-current]{ color:var(--ink); font-weight:600; } nav a:focus-visible{ outline-offset:-5px; } nav a[aria-current]:focus-visible{ outline-color:var(--ink); }
+    .notch{ position:absolute; top:0; bottom:-1px; border-radius:18px 18px 0 0; background:var(--pearl); pointer-events:none; } .notch::before,.notch::after{ content:''; position:absolute; bottom:0; width:18px; height:18px; background:radial-gradient(circle at 0 0,transparent 17.5px,var(--pearl) 18px); } .notch::before{ right:calc(100% - .5px); } .notch::after{ left:calc(100% - .5px); transform:scaleX(-1); }
+    /* 前缘先走、后缘慢慢跟上，看起来像被拉长的液体 */
+    .notch.right{ transition:right .26s cubic-bezier(.3,.7,.3,1),left .46s cubic-bezier(.5,0,.15,1); } .notch.left{ transition:left .26s cubic-bezier(.3,.7,.3,1),right .46s cubic-bezier(.5,0,.15,1); }
     main{ max-width:1244px; margin:0 auto; padding:26px 12px 64px; }
     .panel > .muted,.panel > .head .muted,.wide > .head .muted{ color:#2E3042; }      /* 直接写在背景上的字要更深 */
     .panel{ display:flex; flex-direction:column; gap:24px; } .head{ display:flex; align-items:center; justify-content:space-between; gap:12px 16px; } .head > div:first-child{ min-width:0; }
@@ -93,8 +97,9 @@
       .shell{ display:block; padding:0; } #menuBtn{ display:inline-flex; flex:none; border-color:rgb(255 255 255/.6); background:transparent; color:#fff; padding:0 14px; } #menuBtn:hover{ background:rgb(255 255 255/.16); }
       #sidebar{ position:fixed; inset:0 auto 0 0; z-index:20; background:var(--bar); border-radius:0 20px 20px 0; width:min(310px,86vw); height:auto; transform:translateX(-100%); visibility:hidden; transition:transform .2s,visibility .2s; } #sidebar.open{ transform:none; visibility:visible; } #shade.open{ display:block; position:fixed; inset:0; z-index:19; background:rgb(20 24 45/.55); }
       /* 这里不能加模糊：底部导航在里面，会跟着跑位 */
-      .top{ margin:0; padding:14px 16px; border-width:0 0 1px; border-radius:0 0 20px 20px; background:var(--brand); -webkit-backdrop-filter:none; backdrop-filter:none; } .topRow{ gap:12px; padding-bottom:0; flex-wrap:wrap; } .top h1{ font-size:20px; } .top .face{ width:40px; height:40px; font-size:21px; } .topText p{ font-size:14px; } #sendBtn{ flex:1 1 100%; order:9; }
-      #nav:not(:empty){ position:fixed; inset:auto 10px calc(10px + env(safe-area-inset-bottom)); z-index:10; width:auto; gap:2px; background:var(--bar); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); border:1px solid var(--rim); border-radius:18px; box-shadow:0 12px 34px -12px rgb(20 24 45/.5); padding:5px; } nav a,nav a:hover{ flex:1; padding:12px 0; border-radius:13px; text-align:center; color:var(--ink); font-size:13px; white-space:nowrap; background:transparent; } nav a[aria-current]{ background:var(--soft); color:var(--brand); }
+      .top{ margin:0; padding:14px 16px; border-width:0; border-radius:0 0 20px 20px; background:var(--brand); -webkit-backdrop-filter:none; backdrop-filter:none; } .topRow{ gap:12px; padding-bottom:0; flex-wrap:wrap; } .top h1{ font-size:20px; } .top .face{ width:40px; height:40px; font-size:21px; } .topText p{ font-size:14px; } #sendBtn{ flex:1 1 100%; order:9; }
+      #nav:not(:empty){ margin:0; position:fixed; inset:auto 10px calc(10px + env(safe-area-inset-bottom)); z-index:10; width:auto; gap:2px; background:var(--bar); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); border:1px solid var(--rim); border-radius:18px; box-shadow:0 12px 34px -12px rgb(20 24 45/.5); padding:5px; } nav a,nav a:not([aria-current]):hover{ flex:1; padding:12px 0; border-radius:13px; color:var(--ink); font-size:13px; white-space:nowrap; background:none; }
+      .notch{ top:5px; bottom:5px; border-radius:13px; background:color-mix(in srgb,var(--ink) 11%,#fff); } .notch::before,.notch::after{ display:none; }
       #rpTabs{ display:grid; grid-template-columns:1fr 1fr; } main{ padding:18px 16px 110px; } .panel{ gap:18px; } .pad,.chan,.log{ padding:18px 16px; } .cols{ gap:20px; } .wide,.side{ flex:1 1 100%; } #composer{ position:static; } h1{ font-size:21px; }
       .guide{ padding:14px 16px; } .gRow{ grid-template-columns:minmax(0,1fr); gap:0; } .gName{ min-height:44px; } .gRow > :empty{ display:none; } .axis span:nth-child(even):not(.nowTag){ display:none; }
       .botRow{ padding:16px; } .botRow > .row:last-child{ grid-column:1/-1; } .botRow > .last{ grid-column:1/-1; } .setup{ padding:18px 16px; } .setup ol{ grid-template-columns:minmax(0,1fr); gap:14px; }
@@ -102,7 +107,7 @@
       .onlyPhone{ display:inline-flex; } th,td{ padding:10px 6px 10px 14px; } td{ font-size:14px; } td button{ padding:0 8px; } #toast{ bottom:92px; }
       dialog{ width:100%; max-width:100% !important; margin:auto 0 0; border-radius:22px 22px 0 0; padding:24px 18px 26px; } #form{ max-height:92dvh; padding-bottom:0; } #form .btns{ margin:16px -18px 0; padding:12px 18px 20px; } .btns{ flex-direction:column-reverse; } #who[open]{ height:88dvh; } #who > *{ padding-inline:16px; }
     }
-    @media (prefers-reduced-motion:reduce){ #sidebar{ transition:none; } }
+    @media (prefers-reduced-motion:reduce){ #sidebar,.notch.left,.notch.right,nav a{ transition:none; } }
   </style>
 </head>
 <body>
@@ -361,6 +366,15 @@
     n.classList.add('tool'); n.setAttribute('aria-label', name); n.dataset.tip = name; n.replaceChildren(svg); return n;
   }
   const paint = (c) => document.documentElement.style.setProperty('--tone', c || '#14182D');      // 界面颜色统一，品牌颜色只用在头像和时间表
+  // 液态缺口的位置跟着选中的分页走；窗口大小或字体变了就直接对齐，不播动画
+  const notch = el('i', { className: 'notch' }); notch.setAttribute('aria-hidden', 'true'); let notchAt = -1;
+  function placeNotch(move) {
+    const a = $('nav').querySelector('[aria-current]'); if (!a || !a.offsetWidth) { notchAt = -1; return; }
+    const x = a.offsetLeft, go = move && notchAt >= 0 && Math.abs(x - notchAt) > 1; if (move && !go && notchAt >= 0) return;
+    notch.className = 'notch' + (go ? x > notchAt ? ' right' : ' left' : ''); notch.style.left = x + 'px'; notch.style.right = $('nav').clientWidth - x - a.offsetWidth + 'px'; notchAt = x;
+    if (go && !CALM && innerWidth > 820) notch.animate([{ top: '0' }, { top: '14px', offset: .4 }, { top: '0' }], { duration: 460, easing: 'ease-in-out' });      // 移动时液面稍微下沉
+  }
+  let navWide = 0; new ResizeObserver(() => { const w = $('nav').clientWidth; if (w !== navWide) { navWide = w; placeNotch(false); } }).observe($('nav'));
   function drawHead() {
     paint(bot && bot.color); document.documentElement.classList.toggle('sys', !bot);
     const home = $('goHome'); view === 'overview' ? home.setAttribute('aria-current', 'page') : home.removeAttribute('aria-current');
@@ -373,8 +387,10 @@
     const star = tool(el('a', { href: '#/poster' }), 'poster', $t('发帖账号')); if (view === 'poster') star.setAttribute('aria-current', 'page');
     const lang = langButton(''); tool(lang, 'lang', lang.textContent);
     $('sideEnd').replaceChildren(...(me.owner ? [team, star] : [tool(el('button', { onclick: changePassword }), 'key', $t('修改我的密码'))]), lang, el('form', { action: '/logout', method: 'post' }, tool(el('button'), 'out', $t('退出（{0}）', me.name))));
-    $('nav').replaceChildren(...(bot ? PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); if (p === view) a.setAttribute('aria-current', 'page'); return a; }) : []));
-    $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; if (bot) fillFace($('topFace'), bot);
+    const nav = $('nav'), links = [...nav.querySelectorAll('a')];
+    if (!bot) nav.replaceChildren(); else if (links.length) PAGES.forEach(([p], i) => { links[i].href = url(bot.id, p); p === view ? links[i].setAttribute('aria-current', 'page') : links[i].removeAttribute('aria-current'); });
+    else nav.replaceChildren(notch, ...PAGES.map(([p, x]) => { const a = el('a', { href: url(bot.id, p), textContent: x }); a.dataset.t = x; if (p === view) a.setAttribute('aria-current', 'page'); return a; }));
+    $('nav').hidden = $('topFace').hidden = $('sendBtn').hidden = !bot; if (bot) fillFace($('topFace'), bot); placeNotch(links.length > 0);
     $('topName').textContent = bot ? bot.name : view === 'poster' ? $t('发帖账号') : view === 'team' ? $t('同事账号') : $t('今日总览'); drawNext();
     $('botWarn').hidden = !bot || bot.state === 'running'; if (bot) $('botWarn').textContent = $t('「{0}」{1}{2}{3}', bot.name, stateOf(bot)[0], bot.error ? $t('：{0}', tr(bot.error)) : '', bot.state === 'off' ? $t('，不会发送也不会接收消息') : '');
     document.title = (bot ? bot.name + ' | ' : '') + 'TraxSend';
