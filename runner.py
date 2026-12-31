@@ -293,6 +293,7 @@ class BotRunner:
     async def reply(self, chat_id: int, kind: str):
         text, image, rows = self.reply_content(kind)
         c = {"text": text, "image": image, "rows": rows, "alts": self.alts(), "photo": self._photo_ids.get(image)}
+        await self.fill_alts(c)
         try:
             await self.deliver(chat_id, c)
             if c["photo"]:
@@ -693,10 +694,14 @@ class BotRunner:
             return "按钮没能加到频道帖子上，请在 Telegram 给 bot 开启「编辑消息」权限"
         if c.get("account_lost"):
             return "频道里的 Premium emoji 变成了普通 emoji，请确认发帖账号的 Premium 还有效"
+        if c.get("buttons_lost"):
+            return "bot 加上按钮后，Telegram 把频道里的 Premium emoji 换成了普通 emoji。可以改用文字链接，不加按钮"
         lost = c.get("lost", set())
         if "chat" in lost:
             return "Premium emoji 或按钮样式没有生效，已改用普通样式。请确认 bot 拥有者的 Telegram 账号有 Premium"
-        return "频道不支持 bot 发送 Premium emoji，频道里显示的是普通 emoji" if lost else ""
+        if lost:
+            return "有频道是由 bot 发帖，所以显示普通 emoji。请到「频道群组」页，打开这个频道的「用 Premium 账号发帖」"
+        return "已由 Premium 账号发到频道" if c.get("by_account") else ""
 
     def broadcast(self, kind: str, message_id: Optional[int], to_users: bool, targets: List[int], actor: str = "",
                   via: Optional[int] = None, once: Optional[dict] = None) -> int:
@@ -725,6 +730,7 @@ class BotRunner:
 
     async def _start_send(self, sid: int, people: List[int], c: dict, once: bool = False):
         try:
+            await self.fill_alts(c)
             await self._send_all(sid, people, c)
         finally:
             if once:
@@ -753,10 +759,11 @@ class BotRunner:
 
     async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
         """用 Premium 账号发到频道，返回帖子编号；确定没发出去时返回 None，改由 bot 发送。"""
-        text, marks = to_entities(c["text"], c["alts"], CE_PATTERN, LINK_PATTERN)
+        ids = list({int(x) for x in CE_PATTERN.findall(c["text"])})
+        build = lambda real: to_entities(c["text"], {**c["alts"], **real}, CE_PATTERN, LINK_PATTERN)
         self._posting.add(chat_id)
         try:
-            mid, kept = await poster.post(chat_id, text, marks, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)
+            mid, kept = await poster.post(chat_id, ids, build, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)
             self._claim(chat_id, mid)
         except PosterError as e:
             logger.warning("bot %s 改由 bot 发到 %s: %s", self.id, chat_id, e)
@@ -769,9 +776,27 @@ class BotRunner:
         self.note_post(c.get("sid"), chat_id, mid)
         if not kept:
             c["account_lost"] = True
-        if c["rows"] and not await self._add_buttons(chat_id, mid, c):
-            c["no_buttons"] = True
+        c["by_account"] = True
+        if c["rows"]:
+            if not await self._add_buttons(chat_id, mid, c):
+                c["no_buttons"] = True
+            elif ids and kept:
+                try:
+                    if not await poster.has_emoji(chat_id, mid):
+                        c["buttons_lost"] = True
+                except PosterError as e:        # 只是检查，读不到就算了
+                    logger.warning("检查 %s 的 emoji 失败: %s", chat_id, e)
         return mid
+
+    async def fill_alts(self, c: dict):
+        """文案里有后台没加入过的 emoji 时，向 Telegram 问它对应的普通 emoji。"""
+        miss = list(set(CE_PATTERN.findall(c["text"])) - set(c["alts"]))[:200]
+        if miss:
+            try:
+                found = await self.bot.do_api_request("getCustomEmojiStickers", api_kwargs={"custom_emoji_ids": miss})
+                c["alts"] = {**c["alts"], **{x["custom_emoji_id"]: x["emoji"] for x in found if x.get("custom_emoji_id") and x.get("emoji")}}
+            except TelegramError as e:
+                logger.warning("bot %s 读取 emoji 资料失败: %s", self.id, e)
 
     def _claim(self, chat_id: int, mid: int):
         """bot 会收到账号发的帖子。这是自己发的，不能再当成新帖自动转发。"""
