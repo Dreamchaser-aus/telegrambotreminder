@@ -9,12 +9,12 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
-from telethon.tl.functions.messages import GetEmojiStickersRequest
-from telethon.tl.types import Channel, InputMediaUploadedPhoto, MessageEntityCustomEmoji, MessageEntityTextUrl
+from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest, GetEmojiStickersRequest
+from telethon.tl.types import Channel, DocumentAttributeCustomEmoji, InputMediaUploadedPhoto, MessageEntityCustomEmoji, MessageEntityTextUrl
 
 import config
 import security
@@ -327,10 +327,27 @@ class Poster:
             if not ch.creator and not (ch.admin_rights and ch.admin_rights.post_messages):
                 raise PosterError("账号没有在这个频道发帖的权限")
 
-    async def post(self, chat_id: int, text: str, marks: list, path: Optional[str]) -> Tuple[int, bool]:
-        """返回 (帖子编号, Premium emoji 是否保留)。"""
+    @staticmethod
+    async def _real_alts(client, ids: List[int]) -> Dict[str, str]:
+        """每个 Premium emoji 对应的普通 emoji。文字里放的不是这一个，Telegram 就会忽略 Premium emoji。"""
+        out = {}
+        for i in range(0, len(ids), 100):
+            for doc in await client(GetCustomEmojiDocumentsRequest(document_id=ids[i:i + 100])):
+                alt = next((a.alt for a in getattr(doc, "attributes", ()) if isinstance(a, DocumentAttributeCustomEmoji)), "")
+                if alt:
+                    out[str(doc.id)] = alt
+        return out
+
+    async def post(self, chat_id: int, ids: List[int], build: Callable[[dict], Tuple[str, list]], path: Optional[str]) -> Tuple[int, bool]:
+        """ids：文案里的 Premium emoji；build：给它正确的普通 emoji，返回 (文字, 标记)。返回 (帖子编号, Premium emoji 是否保留)。"""
         async with self._use() as client:
             ch = await self._find(client, chat_id)
+            try:
+                real = await self._real_alts(client, ids) if ids else {}
+            except errors.RPCError as e:    # 查不到就用后台已有的资料，照常发
+                logger.warning("读取 emoji 资料失败: %r", e)
+                real = {}
+            text, marks = build(real)
             # 图片先单独上传：这一步失败时帖子肯定还没发出去。webp 也要当成照片，不能变成文件
             media = InputMediaUploadedPhoto(await asyncio.wait_for(client.upload_file(path), 180)) if path and os.path.exists(path) else None
             try:
@@ -346,6 +363,12 @@ class Poster:
                 raise PosterUnsure(type(e).__name__)
             has = lambda found: any(isinstance(e, MessageEntityCustomEmoji) for e in found or ())
             return m.id, not has(marks) or has(m.entities)
+
+    async def has_emoji(self, chat_id: int, mid: int) -> bool:
+        """重新读取帖子，看 Premium emoji 还在不在。"""
+        async with self._use() as client:
+            m = await client.get_messages(await self._find(client, chat_id), ids=mid)
+            return any(isinstance(e, MessageEntityCustomEmoji) for e in (m and m.entities) or ())
 
     async def emoji_packs(self) -> List[dict]:
         """这个账号加入过的 Premium emoji 包。"""

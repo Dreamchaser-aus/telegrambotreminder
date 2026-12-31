@@ -275,7 +275,7 @@
   </dialog>
   <div id="toast" role="status" hidden></div>
 
-<script src="/static/i18n.js?v=14"></script>
+<script src="/static/i18n.js?v=15"></script>
 <script>
   localize(document.body);
   const TZ = %TZ%, TZ_NAME = TZ === 'Asia/Kuala_Lumpur' ? $t('吉隆坡') : TZ;
@@ -874,6 +874,7 @@
         if (s.via && kind === 'channel') { const n = grid.lastChild.parentNode.children[list.findIndex((c) => c.id === s.via) + (list.length > 1 ? 1 : 0)]; if (n) n.firstChild.disabled = true; }
         box.append(el('div', { className: 'small muted', textContent: name, style: 'margin-top:8px' }), grid);
       }
+      const byBot = live.filter((c) => c.kind === 'channel' && s.targets.has(c.id) && !(c.account && hasPoster)); if (byBot.length) box.append(el('p', { className: 'small red', style: 'margin-top:8px', textContent: $t('{0} 会由 bot 发帖，Premium emoji 会变成普通 emoji。要用 Premium 账号发，请先到「频道群组」页打开「用 Premium 账号发帖」。', byBot.map((c) => $t('「{0}」', c.title)).join($t('、'))) }));
       if (!live.length) box.append(el('p', { className: 'small muted', textContent: $t('还没有连接频道或群组，可以到「频道群组」页连接。') }));
     };
     const own = live.filter((c) => c.kind === 'channel'); if (!own.some((c) => c.id === s.via)) s.via = null;
@@ -885,7 +886,7 @@
     return { state: s, what: field($t('发哪条消息'), sel), to: [...(own.length ? [how] : []), box], get fields() { return [this.what, ...this.to]; }, body: () => ({ message_id: s.message_id, to_users: s.to_users, targets: [...s.targets], via: s.via }) };
   }
   const describe = (s) => { const from = s.via && chats.find((c) => c.id === s.via), names = s.targets.filter((id) => !from || id !== s.via).map((id) => (chats.find((c) => c.id === id) || {}).title).filter(Boolean); if (s.to_users) names.unshift($t('个人订阅者（{0} 位）', subs)); if (from) return names.length ? $t('先发到「{0}」，再转发给 {1}', from.title, names.join($t('、'))) : from.title; return names.length ? names.join($t('、')) : $t('没有发送对象，不会发送'); };
-  const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; };
+  const refreshAll = async () => { const [m, c] = await Promise.all([b('messages'), b('chats')]); messages = m; chats = c.chats; subs = c.users; hasPoster = c.poster; };
   // 只发一次的内容：关掉弹窗也保留，发出后才清空
   let once = null; const newOnce = () => { if (once && once.url) URL.revokeObjectURL(once.url); once = { text: '', file: null, url: '', buttons: [] }; }; newOnce();
   const onceDirty = () => !!once.text.trim() || !!once.file || once.buttons.length > 0;
