@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """一个 BotRunner 管一个 bot：收指令、排队发送、频道自动转发、读取名字。各 bot 互不影响。"""
 import asyncio
-import html
 import json
 import logging
 import os
@@ -20,6 +19,7 @@ import config
 from db import SessionLocal
 from models import Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
 from poster import PosterError, PosterUnsure, poster, to_entities
+from richtext import CE_PATTERN, plain_text, render_text
 from security import decrypt
 
 logger = logging.getLogger("runner")
@@ -35,40 +35,6 @@ REASONS = (
     ("not enough rights", "bot 没有发消息的权限"), ("have no rights", "bot 没有发消息的权限"),
     ("need administrator rights", "bot 不是频道管理员"), ("timed out", "网络超时，可能其实已收到"),
 )
-
-# 自定义表情：<ce:123>、＜ce：123＞、< ce : 123 >
-CE_PATTERN = re.compile(r"[<＜]\s*ce\s*[:：]\s*(\d+)\s*[>＞]", re.IGNORECASE)
-
-# 文字链接：<a:https://网址>显示的文字</a>，文字里可以有 Premium emoji
-LINK_PATTERN = re.compile(r"<a:((?:https?|tg)://[^\s<>]+)>(.+?)</a>", re.IGNORECASE | re.DOTALL)
-
-
-def plain_text(src: str, alts: Optional[dict] = None) -> str:
-    """只留下看得见的文字：Premium emoji 换成普通 emoji，链接只留文字。"""
-    return CE_PATTERN.sub(lambda m: (alts or {}).get(m.group(1), "🙂"), LINK_PATTERN.sub(r"\2", src or ""))
-
-
-def render_text(src: str, alts: Optional[dict] = None, plain: bool = False):
-    """有自定义表情或文字链接时转成 HTML，否则原样发送。返回 (文字, parse_mode)。
-    alts：emoji ID → 对应的普通 emoji，显示不了 Premium emoji 的地方会看到它；plain：emoji 全部改用普通的，链接照旧。"""
-    src, alts = src or "", alts or {}
-    if not LINK_PATTERN.search(src) and (plain or not CE_PATTERN.search(src)):
-        return plain_text(src, alts), None
-
-    def emoji(part: str) -> str:
-        if plain:
-            return html.escape(plain_text(part, alts), quote=False)
-        out, last = [], 0
-        for m in CE_PATTERN.finditer(part):
-            out += [html.escape(part[last:m.start()], quote=False), f'<tg-emoji emoji-id="{m.group(1)}">{alts.get(m.group(1), "🙂")}</tg-emoji>']
-            last = m.end()
-        return "".join(out) + html.escape(part[last:], quote=False)
-
-    out, last = [], 0
-    for m in LINK_PATTERN.finditer(src):
-        out += [emoji(src[last:m.start()]), f'<a href="{html.escape(m.group(1))}">{emoji(m.group(2))}</a>']
-        last = m.end()
-    return "".join(out) + emoji(src[last:]), "HTML"
 
 
 def keyboard(rows, plain: bool = False, username: str = "") -> Optional[InlineKeyboardMarkup]:
@@ -760,7 +726,7 @@ class BotRunner:
     async def post_as_account(self, chat_id: int, c: dict) -> Optional[int]:
         """用 Premium 账号发到频道，返回帖子编号；确定没发出去时返回 None，改由 bot 发送。"""
         ids = list({int(x) for x in CE_PATTERN.findall(c["text"])})
-        build = lambda real: to_entities(c["text"], {**c["alts"], **real}, CE_PATTERN, LINK_PATTERN)
+        build = lambda real: to_entities(c["text"], {**c["alts"], **real})
         self._posting.add(chat_id)
         try:
             mid, kept = await poster.post(chat_id, ids, build, os.path.join(config.MEDIA_DIR, c["image"]) if c["image"] else None)

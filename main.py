@@ -31,7 +31,8 @@ from db import SessionLocal, init_db
 from migrate import migrate
 from models import Account, AccountBot, Bot, Chat, EmojiPack, Member, Message, MessageButtons, Meta, Reply, Schedule, ScheduleVia, Send, SendPost, SendResult, Subscriber, now, utc
 from poster import PosterError, poster
-from runner import BotRunner, plain_text
+from richtext import plain_text
+from runner import BotRunner
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)      # INFO 级会把 token 写进日志
